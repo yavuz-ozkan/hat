@@ -17,7 +17,7 @@ import (
 // statusline runs as Claude Code's statusLine command. Claude shows whatever
 // it prints, so it always prints: a problem recording usage must never cost
 // someone their status line. Recording is skipped quietly, because there is
-// no one to tell; "hat usage" shows when the last record is old.
+// no one to tell; "hat usage --recorded" shows when the last record is old.
 func (a App) statusline(command []string) int {
 	input, _ := io.ReadAll(a.In)
 	line, err := usage.ParseStatusLine(input)

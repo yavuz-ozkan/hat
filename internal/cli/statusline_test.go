@@ -162,10 +162,10 @@ func TestUsageShowsRecordedLimitsWithoutSendingAnything(t *testing.T) {
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, work.CredentialsFile, `{"claudeAiOauth":{"accessToken":"not-sent","expiresAt":1}}`)
+	mustWrite(t, work.CredentialsFile, signedIn("not-sent"))
 	h.out.Reset()
 
-	code := h.app.Run([]string{"usage", "--json"})
+	code := h.app.Run([]string{"usage", "--recorded", "--json"})
 
 	var rows []usage.Row
 	if err := json.Unmarshal(h.out.Bytes(), &rows); code != exitOK || err != nil {
@@ -181,9 +181,9 @@ func TestUsageShowsRecordedLimitsWithoutSendingAnything(t *testing.T) {
 
 func TestUsageTextSaysHowToStartRecording(t *testing.T) {
 	h := newHarness(t)
-	mustWrite(t, filepath.Join(h.layout.MainDir, ".credentials.json"), "{}")
+	mustWrite(t, filepath.Join(h.layout.MainDir, ".credentials.json"), `{"claudeAiOauth":{"accessToken":"not-sent","expiresAt":1}}`)
 
-	code := h.app.Run([]string{"usage"})
+	code := h.app.Run([]string{"usage", "--recorded"})
 
 	if code != exitOK || !strings.Contains(h.out.String(), `"hat statusline"`) || strings.Contains(h.out.String(), "Unofficial") {
 		t.Errorf("exit %d, printed %q", code, h.out)
@@ -195,8 +195,18 @@ func TestHelpLabelsLiveUsageUnofficial(t *testing.T) {
 
 	h.app.Run([]string{"help"})
 
-	if !strings.Contains(h.out.String(), "--live") || !strings.Contains(h.out.String(), "unofficial") {
+	if !strings.Contains(h.out.String(), "--recorded") || !strings.Contains(h.out.String(), "unofficial") {
 		t.Errorf("help = %s", h.out)
+	}
+}
+
+func TestUsageLiveFlagSaysItIsTheDefaultNow(t *testing.T) {
+	h := newHarness(t)
+
+	code := h.app.Run([]string{"usage", "--live"})
+
+	if code != exitBadArgs || !strings.Contains(h.err.String(), "--live is gone") || h.out.Len() != 0 {
+		t.Errorf("exit %d, stderr %q, stdout %q", code, h.err, h.out)
 	}
 }
 

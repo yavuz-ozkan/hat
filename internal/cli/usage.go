@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
@@ -12,26 +13,26 @@ import (
 )
 
 func (a App) usage(args []string) int {
-	asJSON, live := false, false
+	asJSON, live := false, true
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			asJSON = true
+		case "--recorded":
+			live = false
 		case "--live":
-			live = true
+			return a.fail(exitBadArgs, "hat usage asks Anthropic right now by default, so --live is gone. Run hat usage, or hat usage --recorded to read only what Claude's status line saved.")
 		default:
-			return a.fail(exitBadArgs, "usage doesn't take %q. Run hat usage, add --json for machine-readable output, or --live to ask Anthropic right now.", arg)
+			return a.fail(exitBadArgs, "usage doesn't take %q. Run hat usage, add --json for machine-readable output, or --recorded to read only what Claude's status line saved.", arg)
 		}
 	}
 	accounts, err := account.All(a.Layout)
 	if err != nil {
 		return a.fail(exitFailed, "couldn't list accounts in %s: %v", a.Layout.Home, err)
 	}
-	var rows []usage.Row
+	rows := a.recordedRows(accounts)
 	if live {
 		rows = a.liveRows(accounts)
-	} else {
-		rows = a.recordedRows(accounts)
 	}
 
 	if asJSON {
@@ -54,24 +55,37 @@ func (a App) usage(args []string) int {
 }
 
 func (a App) recordedRows(accounts []account.Account) []usage.Row {
-	now := time.Now()
 	rows := make([]usage.Row, 0, len(accounts))
 	for _, acct := range accounts {
-		path, _ := a.Layout.UsageFile(acct.ConfigDir)
-		rows = append(rows, usage.Recorded(acct, path, now))
+		rows = append(rows, a.recordedRow(acct))
 	}
 	return rows
 }
 
+func (a App) recordedRow(acct account.Account) usage.Row {
+	path, _ := a.Layout.UsageFile(acct.ConfigDir)
+	return usage.Recorded(acct, path, time.Now())
+}
+
+// liveRows asks Anthropic for every account at the same time, so a network
+// that doesn't answer costs one timeout, not one per account. An account
+// whose check fails falls back to what its status line recorded, read after
+// the check so a window that reset while hat waited is left out.
 func (a App) liveRows(accounts []account.Account) []usage.Row {
-	checker := usage.Checker{Client: usage.LiveClient(), Endpoint: usage.Endpoint, Now: time.Now}
-	rows := make([]usage.Row, 0, len(accounts))
 	for _, acct := range accounts {
 		if usage.NeedsRenewal(acct, time.Now()) {
 			a.renew(acct)
 		}
-		rows = append(rows, checker.Measure(acct))
 	}
+	rows := make([]usage.Row, len(accounts))
+	var asking sync.WaitGroup
+	for i, acct := range accounts {
+		asking.Go(func() {
+			live := a.LiveUsage.Measure(acct)
+			rows[i] = usage.LiveOrRecorded(live, a.recordedRow(acct))
+		})
+	}
+	asking.Wait()
 	return rows
 }
 

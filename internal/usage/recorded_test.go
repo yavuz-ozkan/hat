@@ -155,6 +155,19 @@ func TestRecordedWithNothingRecordedSaysHowToStart(t *testing.T) {
 	}
 }
 
+func TestRecordedCallsAnAccountWithOnlyConnectorSignInsNotSignedIn(t *testing.T) {
+	acct := accountWithSignIn(t, "", time.Time{})
+	if err := os.WriteFile(acct.CredentialsFile, []byte(`{"mcpOAuth":{"linear":{"accessToken":"connector"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	row := Recorded(acct, filepath.Join(t.TempDir(), "none.json"), now)
+
+	if row.Problem == nil || row.Problem.Code != NotSignedIn || !strings.Contains(row.Problem.Message, "hat work") {
+		t.Errorf("problem = %+v", row.Problem)
+	}
+}
+
 func TestRecordedReportsADamagedRecord(t *testing.T) {
 	acct := accountWithSignIn(t, "good-token", now.Add(time.Hour))
 	path := filepath.Join(t.TempDir(), "claude-work.json")

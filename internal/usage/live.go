@@ -2,6 +2,7 @@ package usage
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -20,11 +21,17 @@ const (
 	renewMargin = time.Minute
 )
 
+const couldntReachAnthropic = "Couldn't reach Anthropic. Check your internet connection, and your VPN or proxy if you use one, then run hat usage again."
+
 func LiveClient() *http.Client {
 	return &http.Client{
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+func LiveChecker() Checker {
+	return Checker{Client: LiveClient(), Endpoint: Endpoint, Now: time.Now}
 }
 
 type Checker struct {
@@ -37,7 +44,7 @@ var limitLabels = map[string]string{"session": "5-hour", "weekly_all": "Week", "
 
 func (c Checker) Measure(acct account.Account) Row {
 	doc, _ := state.Read(acct.StateFile)
-	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}}
+	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}, Source: FromLive}
 
 	signIn := readSignIn(acct.CredentialsFile)
 	switch {
@@ -45,7 +52,7 @@ func (c Checker) Measure(acct account.Account) Row {
 		row.Problem = &Problem{NotSignedIn, "Not signed in. Run: " + acct.SignInHint()}
 		return row
 	case !signIn.freshAt(c.Now()):
-		row.Problem = &Problem{SignInExpired, "Sign-in expired and Claude couldn't renew it. Sign in again: " + acct.SignInHint()}
+		row.Problem = &Problem{SignInExpired, "Sign-in expired and Claude couldn't renew it, which also happens with no internet connection. If you're online, sign in again: " + acct.SignInHint()}
 		return row
 	}
 
@@ -68,7 +75,7 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 	req.Header.Set("anthropic-beta", betaFlag)
 	resp, err := c.Client.Do(req)
 	if err != nil {
-		return nil, &Problem{Unreachable, "Couldn't reach Anthropic: " + err.Error()}
+		return nil, &Problem{Unreachable, couldntReachAnthropic}
 	}
 	defer resp.Body.Close()
 
@@ -79,7 +86,7 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 	case http.StatusTooManyRequests:
 		return nil, &Problem{RateLimited, "Anthropic is rate limiting usage checks. Try again in a minute."}
 	default:
-		return nil, &Problem{UnexpectedResponse, fmt.Sprintf("Usage check failed with HTTP %d. Try again; if it keeps failing, Anthropic may have changed the usage endpoint. Plain hat usage doesn't depend on it.", resp.StatusCode)}
+		return nil, &Problem{UnexpectedResponse, fmt.Sprintf("Usage check failed with HTTP %d. Try again; if it keeps failing, Anthropic may have changed the usage endpoint. hat usage --recorded doesn't depend on it.", resp.StatusCode)}
 	}
 
 	var body struct {
@@ -95,10 +102,14 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 		} `json:"limits"`
 	}
 	changed := func(detail string) *Problem {
-		return &Problem{UnexpectedResponse, "Anthropic's usage answer wasn't in the expected shape (" + detail + "), so the usage endpoint may have changed. Plain hat usage doesn't depend on it."}
+		return &Problem{UnexpectedResponse, "Anthropic's usage answer wasn't in the expected shape (" + detail + "), so the usage endpoint may have changed. hat usage --recorded doesn't depend on it."}
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return nil, changed(err.Error())
+	switch err := json.NewDecoder(resp.Body).Decode(&body); {
+	case err == nil:
+	case isUnexpectedShape(err):
+		return nil, changed("it wasn't JSON hat could read")
+	default:
+		return nil, &Problem{Unreachable, couldntReachAnthropic}
 	}
 	if body.Limits == nil {
 		return nil, changed("no limits list")
@@ -120,6 +131,16 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 		limits = append(limits, limit)
 	}
 	return limits, nil
+}
+
+// isUnexpectedShape is true for a whole answer that isn't the JSON hat knows.
+// Any other decoding error means the answer ended early. hat can't tell an
+// empty or short answer from a dropped connection, so it reports the
+// connection.
+func isUnexpectedShape(err error) bool {
+	var notJSON *json.SyntaxError
+	var wrongType *json.UnmarshalTypeError
+	return errors.As(err, &notJSON) || errors.As(err, &wrongType)
 }
 
 func limitLabel(kind string) string {

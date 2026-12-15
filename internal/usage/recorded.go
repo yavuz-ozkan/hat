@@ -121,15 +121,16 @@ func fromUnixSeconds(seconds *float64) *time.Time {
 	return &at
 }
 
-const HowToRecord = `No usage recorded for this account yet. Set "statusLine" in Claude Code's settings.json to the command "hat statusline" (the README shows how), then send one message as this account.`
+const HowToRecord = `No usage recorded for this account yet. Run hat usage without --recorded to ask Anthropic now, or set "statusLine" in Claude Code's settings.json to the command "hat statusline" (the README shows how) and send one message as this account.`
 
 // Recorded builds an account's row from what its status line last recorded
-// in usageFile. It never reads the account's token. A window whose reset time
+// in usageFile. It never sends the account's token anywhere, and reads the
+// credentials file only to tell a signed-out account from an unrecorded one. A window whose reset time
 // has passed is left out, as Claude Code itself drops it: its old percentage
 // no longer says anything.
 func Recorded(acct account.Account, usageFile string, now time.Time) Row {
 	doc, _ := state.Read(acct.StateFile)
-	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}}
+	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}, Source: FromRecorded}
 
 	record, err := Load(usageFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -153,8 +154,11 @@ func Recorded(acct account.Account, usageFile string, now time.Time) Row {
 	return row
 }
 
+// nothingRecorded reads the sign-in, not just whether the credentials file
+// exists: Claude Code keeps connector sign-ins in that file too, so it's there
+// for an account that never signed in to Claude.
 func nothingRecorded(acct account.Account) *Problem {
-	if _, err := os.Stat(acct.CredentialsFile); errors.Is(err, fs.ErrNotExist) {
+	if readSignIn(acct.CredentialsFile).Token == "" {
 		return &Problem{NotSignedIn, "Not signed in. Run: " + acct.SignInHint()}
 	}
 	return &Problem{NoUsageRecorded, HowToRecord}

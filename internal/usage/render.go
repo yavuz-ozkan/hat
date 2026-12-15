@@ -43,7 +43,7 @@ func Render(w io.Writer, rows []Row, s Style, now time.Time) {
 	}
 }
 
-const LiveFooter = "Unofficial: --live calls an undocumented Anthropic endpoint that may change or stop working. Plain hat usage reads what Claude Code hands its status line."
+const LiveFooter = "Unofficial: hat usage asks an undocumented Anthropic endpoint that may change or stop working. hat usage --recorded reads only what Claude Code hands its status line."
 
 func ageText(asOf *time.Time, now time.Time, s Style) string {
 	if asOf == nil {

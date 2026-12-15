@@ -165,6 +165,87 @@ func TestMeasureMapsHTTPErrorsToCodes(t *testing.T) {
 	}
 }
 
+func TestMeasureExplainsAFailedConnectionInPlainWords(t *testing.T) {
+	stopped := server(t, 200, okBody)
+	stopped.Close()
+	cutOff := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		fmt.Fprint(w, `{"limits":[`)
+	}))
+	t.Cleanup(cutOff.Close)
+	servers := map[string]*httptest.Server{
+		"never connects":                 stopped,
+		"cut before the promised length": cutOff,
+		"stops partway through":          server(t, 200, `{"limits":[`),
+		"ends before any answer":         server(t, 200, ""),
+	}
+	for name, srv := range servers {
+		row := checker(srv).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+
+		if row.Problem == nil || row.Problem.Code != Unreachable || row.Problem.Message != couldntReachAnthropic {
+			t.Errorf("%s: problem = %+v", name, row.Problem)
+		}
+	}
+}
+
+func TestMeasureKeepsParserWordsOutOfTheMessage(t *testing.T) {
+	signInPage := server(t, 200, "<html>Sign in to this network</html>")
+
+	row := checker(signInPage).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+
+	if row.Problem == nil || row.Problem.Code != UnexpectedResponse || strings.Contains(row.Problem.Message, "invalid character") {
+		t.Errorf("problem = %+v", row.Problem)
+	}
+}
+
+func TestLiveOrRecordedKeepsAWorkingLiveRow(t *testing.T) {
+	live := checker(server(t, 200, okBody)).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+	recorded := Row{Limits: []Limit{{Kind: "seven_day", Percent: 10}}, Source: FromRecorded}
+
+	row := LiveOrRecorded(live, recorded)
+
+	if row.Source != FromLive || len(row.Limits) != 3 || row.Problem != nil {
+		t.Errorf("row = %+v", row)
+	}
+}
+
+func TestLiveOrRecordedFallsBackWhenTheLiveCheckFails(t *testing.T) {
+	live := checker(server(t, 500, okBody)).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+	seen := now.Add(-time.Hour)
+	recorded := Row{Limits: []Limit{{Kind: "seven_day", Percent: 10}}, AsOf: &seen, Source: FromRecorded}
+
+	row := LiveOrRecorded(live, recorded)
+
+	if row.Source != FromRecorded || len(row.Limits) != 1 || row.AsOf != &seen {
+		t.Fatalf("row = %+v", row)
+	}
+	if row.Problem == nil || row.Problem.Code != UnexpectedResponse || !strings.Contains(row.Problem.Message, "status line last saved") {
+		t.Errorf("problem = %+v", row.Problem)
+	}
+}
+
+func TestLiveOrRecordedKeepsTheCommandToRunLast(t *testing.T) {
+	live := checker(server(t, 200, okBody)).Measure(accountWithSignIn(t, "expired-token", now.Add(-time.Hour)))
+	recorded := Row{Limits: []Limit{{Kind: "seven_day", Percent: 10}}, Source: FromRecorded}
+
+	row := LiveOrRecorded(live, recorded)
+
+	if row.Problem == nil || row.Problem.Code != SignInExpired || !strings.HasSuffix(row.Problem.Message, "sign in again: hat work") {
+		t.Errorf("problem = %+v", row.Problem)
+	}
+}
+
+func TestLiveOrRecordedKeepsTheLiveProblemWhenNothingWasRecorded(t *testing.T) {
+	live := checker(server(t, 429, okBody)).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+	recorded := Row{Limits: []Limit{}, Problem: &Problem{NoUsageRecorded, HowToRecord}, Source: FromRecorded}
+
+	row := LiveOrRecorded(live, recorded)
+
+	if row.Source != FromLive || row.Problem == nil || row.Problem.Code != RateLimited || len(row.Limits) != 0 {
+		t.Errorf("row = %+v", row)
+	}
+}
+
 func TestRenderShowsBarsResetsAndProblems(t *testing.T) {
 	resets := now.Add(26 * time.Hour)
 	rows := []Row{

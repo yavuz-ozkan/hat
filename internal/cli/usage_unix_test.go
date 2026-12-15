@@ -11,7 +11,7 @@ import (
 
 // Windows can't hold control characters in a folder name, so only Unix can
 // have an account named with an escape sequence.
-func TestUsageLivePrintsNoEscapesFromAnAccountFolderName(t *testing.T) {
+func TestUsagePrintsNoEscapesFromAnAccountFolderName(t *testing.T) {
 	const escapes = "\x1b]0;pwned\x07\x1b[2J"
 	for name, claudeInstalled := range map[string]bool{"renewing": true, "can't find claude": false} {
 		h := newHarness(t)
@@ -25,7 +25,7 @@ func TestUsageLivePrintsNoEscapesFromAnAccountFolderName(t *testing.T) {
 		mustWrite(t, filepath.Join(dir, ".claude.json"), string(state))
 		mustWrite(t, filepath.Join(dir, ".credentials.json"), `{"claudeAiOauth":{"accessToken":"expired-token","expiresAt":1000}}`)
 
-		h.app.Run([]string{"usage", "--live"})
+		h.app.Run([]string{"usage"})
 
 		for stream, text := range map[string]string{"stdout": h.out.String(), "stderr": h.err.String()} {
 			if strings.ContainsAny(text, "\x1b\x07") {

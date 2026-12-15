@@ -1,9 +1,11 @@
 // Package usage shows each account's plan limits.
 //
-// By default the numbers come from what Claude Code hands its status line,
-// which "hat statusline" records per account (recorded.go). That data is
-// documented and needs no token. "hat usage --live" instead asks the endpoint
-// behind Claude Code's own /usage screen (live.go), which isn't documented.
+// By default hat asks the endpoint behind Claude Code's own /usage screen
+// (live.go). It's the only source that sees every account, headless ones
+// included, and the per-model weekly limits, but it isn't documented. When it
+// fails for an account, hat shows what "hat statusline" last recorded for it
+// instead (recorded.go): data Claude Code hands its status line, documented
+// and needing no token. "hat usage --recorded" reads only that.
 package usage
 
 import (
@@ -21,6 +23,12 @@ const (
 	Unreachable        = "unreachable"
 	UnexpectedResponse = "unexpected_response"
 	NoUsageRecorded    = "no_usage_recorded"
+)
+
+// Where a row's limits came from, stable for anything that reads --json.
+const (
+	FromLive     = "live"
+	FromRecorded = "recorded"
 )
 
 type Limit struct {
@@ -41,10 +49,24 @@ type Row struct {
 	Kind    string  `json:"kind"`
 	Email   string  `json:"email"`
 	Limits  []Limit `json:"limits"`
-	// AsOf is when the limits were read: when the status line last recorded
-	// them, or when --live asked Anthropic.
+	// AsOf is when the limits were read: when hat asked Anthropic, or when the
+	// status line last recorded them. Source says which.
 	AsOf    *time.Time `json:"asOf"`
+	Source  string     `json:"source"`
 	Problem *Problem   `json:"problem,omitempty"`
+}
+
+// LiveOrRecorded is the live row, unless the live check failed and the status
+// line recorded limits for the account. Then it's those limits, with the live
+// problem kept so the person sees why the numbers are older. The problem
+// comes last because it can end in the command to run.
+func LiveOrRecorded(live, recorded Row) Row {
+	if live.Problem == nil || len(recorded.Limits) == 0 {
+		return live
+	}
+	live.Limits, live.AsOf, live.Source = recorded.Limits, recorded.AsOf, FromRecorded
+	live.Problem = &Problem{live.Problem.Code, "Showing what Claude's status line last saved. " + live.Problem.Message}
+	return live
 }
 
 var kindNames = map[account.Kind]string{account.Main: "main", account.Managed: "managed", account.Unmanaged: "unmanaged"}
