@@ -198,11 +198,15 @@ func (a App) launch(name string, claudeArgs []string) int {
 	if err := a.checkAccountName(name); err != nil {
 		return a.fail(exitBadArgs, "%v.", err)
 	}
+	acct := account.Named(a.Layout, name)
+	if acct.Kind == account.Unmanaged {
+		return a.leaveAlone(acct)
+	}
 	runner, err := a.runner()
 	if err != nil {
 		return a.fail(exitFailed, "%v.", err)
 	}
-	if !account.Named(a.Layout, name).Exists() {
+	if !acct.Exists() {
 		if !a.CanAsk {
 			return a.fail(exitBadArgs, "there's no account named %s. %s To create it, run hat %s in a terminal, where you can confirm and sign in.", name, a.yourAccounts(), name)
 		}
@@ -210,12 +214,11 @@ func (a App) launch(name string, claudeArgs []string) int {
 			say(a.Err, "Nothing was created.")
 			return exitFailed
 		}
-	}
-	// Whose folder this is gets decided after the question: an answer takes
-	// long enough for something else to have made the folder meanwhile.
-	acct := account.Named(a.Layout, name)
-	if acct.Kind == account.Unmanaged {
-		return a.fail(exitBadArgs, "%s wasn't made by hat, so hat leaves it alone. Start it with CLAUDE_CONFIG_DIR=%s claude.", acct.ConfigDir, acct.ConfigDir)
+		// An answer takes long enough for something else to have made the
+		// folder meanwhile, so look again at whose it is.
+		if acct = account.Named(a.Layout, name); acct.Kind == account.Unmanaged {
+			return a.leaveAlone(acct)
+		}
 	}
 	a.warnAboutAmbientCredentials(name)
 	a.warnWhenMainHasNoSharedFolders(name)
@@ -247,6 +250,10 @@ func (a App) launch(name string, claudeArgs []string) int {
 		return a.fail(exitFailed, "couldn't start Claude (%s): %v. Install Claude Code, or check that \"claude\" runs on its own.", runner.Executable, err)
 	}
 	return code
+}
+
+func (a App) leaveAlone(acct account.Account) int {
+	return a.fail(exitBadArgs, "%s wasn't made by hat, so hat leaves it alone. Start it with CLAUDE_CONFIG_DIR=%s claude.", acct.ConfigDir, acct.ConfigDir)
 }
 
 // ambientCredentials are the variables Claude Code signs in with ahead of
