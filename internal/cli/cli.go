@@ -29,7 +29,8 @@ const (
 const helpText = `hat runs Claude Code as several accounts side by side.
 
 Usage:
-  hat <account> [claude arguments]   start Claude as that account
+  hat <account> [claude arguments]   start Claude as that account; asks before
+                                     creating a new one
   hat usage [--json]                 every account's plan limits, asked of Anthropic right now
                                      (unofficial, see below)
   hat usage --recorded [--json]      the same, from what Claude's status line last saved
@@ -61,6 +62,7 @@ nothing anywhere.
 type App struct {
 	Layout        layout.Layout
 	In            io.Reader
+	CanAsk        bool // a person is at In and can answer a question
 	Out           io.Writer
 	Err           io.Writer
 	Version       string
@@ -203,6 +205,15 @@ func (a App) launch(name string, claudeArgs []string) int {
 	runner, err := a.runner()
 	if err != nil {
 		return a.fail(exitFailed, "%v.", err)
+	}
+	if !acct.Exists() {
+		if !a.CanAsk {
+			return a.fail(exitBadArgs, "there's no account named %s. %s To create it, run hat %s in a terminal, where you can confirm and sign in.", name, a.yourAccounts(), name)
+		}
+		if !a.confirmNewAccount(name) {
+			say(a.Err, "Nothing was created.")
+			return exitFailed
+		}
 	}
 	a.warnAboutAmbientCredentials(name)
 	a.warnWhenMainHasNoSharedFolders(name)

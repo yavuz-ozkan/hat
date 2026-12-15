@@ -10,6 +10,7 @@ import (
 
 	"github.com/yavuz-ozkan/hat/internal/cli"
 	"github.com/yavuz-ozkan/hat/internal/layout"
+	"github.com/yavuz-ozkan/hat/internal/terminal"
 	"github.com/yavuz-ozkan/hat/internal/upgrade"
 	"github.com/yavuz-ozkan/hat/internal/usage"
 )
@@ -59,6 +60,7 @@ func main() {
 	app := cli.App{
 		Layout:        l,
 		In:            os.Stdin,
+		CanAsk:        terminal.SomeoneIsTyping(),
 		Out:           os.Stdout,
 		Err:           os.Stderr,
 		Version:       versionOf(version, moduleVersion()),

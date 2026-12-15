@@ -46,7 +46,7 @@ func installStandInClaude(t *testing.T, h harness) {
 }
 
 // launchHat runs hat with args in a folder outside git, with no ambient
-// credentials unless extraEnv sets them.
+// credentials unless extraEnv sets them. It answers yes if hat asks.
 func launchHat(t *testing.T, h harness, extraEnv []string, args ...string) launched {
 	t.Helper()
 	claudeLog := filepath.Join(t.TempDir(), "claude-calls.jsonl")
@@ -61,7 +61,7 @@ func launchHat(t *testing.T, h harness, extraEnv []string, args ...string) launc
 	cmd.Env = append(cmd.Env, "HAT_TEST_HOME="+h.layout.Home, "HAT_TEST_CLAUDE_LOG="+claudeLog)
 	cmd.Env = append(cmd.Env, extraEnv...)
 	var stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = io.Discard, &stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader("y\n"), io.Discard, &stderr
 
 	err := cmd.Run()
 
@@ -143,8 +143,8 @@ func TestLaunchStartsAnExistingAccountWithoutSigningIn(t *testing.T) {
 		t.Fatalf("exit %d, calls %+v; stderr %s", run.code, run.calls, run.stderr)
 	}
 	checkStartedAsTheAccount(t, h, run.calls[0])
-	if strings.Contains(run.stderr, "warning") {
-		t.Errorf("warned with nothing wrong: %s", run.stderr)
+	if run.stderr != "" {
+		t.Errorf("asked or warned with nothing wrong: %s", run.stderr)
 	}
 }
 
