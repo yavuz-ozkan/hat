@@ -37,7 +37,7 @@ var limitLabels = map[string]string{"session": "5-hour", "weekly_all": "Week", "
 
 func (c Checker) Measure(acct account.Account) Row {
 	doc, _ := state.Read(acct.StateFile)
-	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}}
+	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}, Source: FromLive}
 
 	signIn := readSignIn(acct.CredentialsFile)
 	switch {
@@ -79,7 +79,7 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 	case http.StatusTooManyRequests:
 		return nil, &Problem{RateLimited, "Anthropic is rate limiting usage checks. Try again in a minute."}
 	default:
-		return nil, &Problem{UnexpectedResponse, fmt.Sprintf("Usage check failed with HTTP %d. Try again; if it keeps failing, Anthropic may have changed the usage endpoint. Plain hat usage doesn't depend on it.", resp.StatusCode)}
+		return nil, &Problem{UnexpectedResponse, fmt.Sprintf("Usage check failed with HTTP %d. Try again; if it keeps failing, Anthropic may have changed the usage endpoint. hat usage --recorded doesn't depend on it.", resp.StatusCode)}
 	}
 
 	var body struct {
@@ -95,7 +95,7 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 		} `json:"limits"`
 	}
 	changed := func(detail string) *Problem {
-		return &Problem{UnexpectedResponse, "Anthropic's usage answer wasn't in the expected shape (" + detail + "), so the usage endpoint may have changed. Plain hat usage doesn't depend on it."}
+		return &Problem{UnexpectedResponse, "Anthropic's usage answer wasn't in the expected shape (" + detail + "), so the usage endpoint may have changed. hat usage --recorded doesn't depend on it."}
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return nil, changed(err.Error())

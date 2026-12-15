@@ -165,6 +165,43 @@ func TestMeasureMapsHTTPErrorsToCodes(t *testing.T) {
 	}
 }
 
+func TestLiveOrRecordedKeepsAWorkingLiveRow(t *testing.T) {
+	live := checker(server(t, 200, okBody)).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+	recorded := Row{Limits: []Limit{{Kind: "seven_day", Percent: 10}}, Source: FromRecorded}
+
+	row := LiveOrRecorded(live, recorded)
+
+	if row.Source != FromLive || len(row.Limits) != 3 || row.Problem != nil {
+		t.Errorf("row = %+v", row)
+	}
+}
+
+func TestLiveOrRecordedFallsBackWhenTheLiveCheckFails(t *testing.T) {
+	live := checker(server(t, 500, okBody)).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+	seen := now.Add(-time.Hour)
+	recorded := Row{Limits: []Limit{{Kind: "seven_day", Percent: 10}}, AsOf: &seen, Source: FromRecorded}
+
+	row := LiveOrRecorded(live, recorded)
+
+	if row.Source != FromRecorded || len(row.Limits) != 1 || row.AsOf != &seen {
+		t.Fatalf("row = %+v", row)
+	}
+	if row.Problem == nil || row.Problem.Code != UnexpectedResponse || !strings.Contains(row.Problem.Message, "status line last saved") {
+		t.Errorf("problem = %+v", row.Problem)
+	}
+}
+
+func TestLiveOrRecordedKeepsTheLiveProblemWhenNothingWasRecorded(t *testing.T) {
+	live := checker(server(t, 429, okBody)).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+	recorded := Row{Limits: []Limit{}, Problem: &Problem{NoUsageRecorded, HowToRecord}, Source: FromRecorded}
+
+	row := LiveOrRecorded(live, recorded)
+
+	if row.Source != FromLive || row.Problem == nil || row.Problem.Code != RateLimited || len(row.Limits) != 0 {
+		t.Errorf("row = %+v", row)
+	}
+}
+
 func TestRenderShowsBarsResetsAndProblems(t *testing.T) {
 	resets := now.Add(26 * time.Hour)
 	rows := []Row{

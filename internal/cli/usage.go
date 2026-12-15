@@ -12,26 +12,26 @@ import (
 )
 
 func (a App) usage(args []string) int {
-	asJSON, live := false, false
+	asJSON, live := false, true
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			asJSON = true
+		case "--recorded":
+			live = false
 		case "--live":
-			live = true
+			return a.fail(exitBadArgs, "hat usage asks Anthropic right now by default, so --live is gone. Run hat usage, or hat usage --recorded to read only what Claude's status line saved.")
 		default:
-			return a.fail(exitBadArgs, "usage doesn't take %q. Run hat usage, add --json for machine-readable output, or --live to ask Anthropic right now.", arg)
+			return a.fail(exitBadArgs, "usage doesn't take %q. Run hat usage, add --json for machine-readable output, or --recorded to read only what Claude's status line saved.", arg)
 		}
 	}
 	accounts, err := account.All(a.Layout)
 	if err != nil {
 		return a.fail(exitFailed, "couldn't list accounts in %s: %v", a.Layout.Home, err)
 	}
-	var rows []usage.Row
+	rows := a.recordedRows(accounts)
 	if live {
-		rows = a.liveRows(accounts)
-	} else {
-		rows = a.recordedRows(accounts)
+		rows = a.liveRows(accounts, rows)
 	}
 
 	if asJSON {
@@ -63,14 +63,16 @@ func (a App) recordedRows(accounts []account.Account) []usage.Row {
 	return rows
 }
 
-func (a App) liveRows(accounts []account.Account) []usage.Row {
+// liveRows asks Anthropic for each account, falling back to its recorded row
+// when that fails. recorded holds one row per account, in the same order.
+func (a App) liveRows(accounts []account.Account, recorded []usage.Row) []usage.Row {
 	checker := usage.Checker{Client: usage.LiveClient(), Endpoint: usage.Endpoint, Now: time.Now}
 	rows := make([]usage.Row, 0, len(accounts))
-	for _, acct := range accounts {
+	for i, acct := range accounts {
 		if usage.NeedsRenewal(acct, time.Now()) {
 			a.renew(acct)
 		}
-		rows = append(rows, checker.Measure(acct))
+		rows = append(rows, usage.LiveOrRecorded(checker.Measure(acct), recorded[i]))
 	}
 	return rows
 }

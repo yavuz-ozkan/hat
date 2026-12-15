@@ -1,9 +1,9 @@
 # Review
 
 ## What matters
-- hat never writes to `~/.claude`, `~/.claude.json`, or a `~/.claude-*` folder it didn't make. `account.kindOf` decides which folders it made (the `.hat` marker, the legacy `.claude-as` marker, or a `CLAUDE.md` linked to main's); hat writes nothing in an unmanaged folder. `hat usage --live` does run `claude mcp list` as each account with an expired sign-in, unmanaged ones included (`cli.App.liveRows`), so Claude itself may renew that sign-in and write in the folder.
-- `hat usage` (the default) and `hat statusline` never read or send an account's token. They work only from what Claude Code hands its status line, recorded under the user cache folder (`layout.UsageDir`), never inside a Claude config folder.
-- `hat usage --live` is the only path that reads a token. It goes only to Anthropic's usage endpoint, as a Bearer header, through a client that never follows redirects (`usage.LiveClient`). It is never printed, logged, or put in an error message.
+- hat never writes to `~/.claude`, `~/.claude.json`, or a `~/.claude-*` folder it didn't make. `account.kindOf` decides which folders it made (the `.hat` marker, the legacy `.claude-as` marker, or a `CLAUDE.md` linked to main's); hat writes nothing in an unmanaged folder. `hat usage` (without `--recorded`) does run `claude mcp list` as each account with an expired sign-in, unmanaged ones included (`cli.App.liveRows`), so Claude itself may renew that sign-in and write in the folder.
+- `hat usage --recorded` and `hat statusline` never send an account's token. They work only from what Claude Code hands its status line, recorded under the user cache folder (`layout.UsageDir`), never inside a Claude config folder. `--recorded` reads the credentials file only to see whether a Claude sign-in exists (`usage.nothingRecorded`).
+- `hat usage` (the default) is the only path that sends a token. It goes only to Anthropic's usage endpoint, as a Bearer header, through a client that never follows redirects (`usage.LiveClient`). It is never printed, logged, or put in an error message. When that check fails for an account, the row shows the recorded limits and keeps the live problem (`usage.LiveOrRecorded`).
 - `hat statusline` never fails the status line: whatever goes wrong while recording, it still prints, and a wrapped command's output and exit code pass through unchanged.
 - hat never renews a sign-in itself. Claude Code renews it when `claude mcp list` runs as that account (`claude.Runner.RenewSignIn`). Two copies renewing one sign-in sign each other out.
 - On Windows, hat never runs Claude through a `.cmd` or `.bat` (`claude.Find`): `cmd.exe` would act on characters in the arguments hat passes.
@@ -14,4 +14,4 @@
 - Error messages are for the person at the terminal: what went wrong and the next command to run.
 
 ## Known noise
-- `memory.Key`, `memory.maxKeyLength`, the `claude mcp list` renewal, the status-line `rate_limits` shape, and the `--live` usage endpoint mirror Claude Code 2.1.330 behavior we don't control. A finding that these "should" behave differently needs evidence from Claude Code itself.
+- `memory.Key`, `memory.maxKeyLength`, the `claude mcp list` renewal, the status-line `rate_limits` shape, and the live usage endpoint mirror Claude Code 2.1.330 behavior we don't control. A finding that these "should" behave differently needs evidence from Claude Code itself.

@@ -63,9 +63,9 @@ After that, `hat upgrade` installs each new release in place.
 ```
 hat work                     start Claude as the work account
 hat work --resume            any Claude arguments pass straight through
-hat usage                    every account's plan limits on one screen
+hat usage                    every account's plan limits on one screen, asked of Anthropic now
 hat usage --json             the same, for scripts and agents
-hat usage --live             ask Anthropic right now (unofficial, see below)
+hat usage --recorded         only what Claude's status line saved; sends nothing
 hat statusline               record plan limits for hat usage (set as your status line)
 hat rm work                  delete an account hat made
 hat upgrade                  install the newest release
@@ -93,14 +93,16 @@ If Claude replaces a link with a real file or folder while saving, hat warns you
 - hat never writes to `~/.claude`, `~/.claude.json`, or a `~/.claude-*` folder it didn't make. A folder counts as hat's if it holds hat's `.hat` marker (or `.claude-as`, from before the rename), or if its `CLAUDE.md` links to main's.
 - New account folders are readable only by you (mode 0700 on Linux).
 - `hat rm` deletes the account's folder, with its sign-in, connector sign-ins, and saved browser logins, and the usage hat recorded for it. It never deletes what the links point at. Your shared memory, settings, and skills stay in `~/.claude`.
-- `hat usage` and `hat statusline` never read a token and send nothing anywhere.
-- `hat usage --live` reads each account's sign-in token and sends it only to `api.anthropic.com`. It never prints or logs the token, and never follows a redirect elsewhere.
-- hat never renews a sign-in itself. When `--live` finds an expired one, it runs `claude mcp list` as that account and Claude renews it. Two programs renewing the same sign-in sign each other out.
+- `hat usage` reads each account's sign-in token and sends it only to `api.anthropic.com`. It never prints or logs the token, and never follows a redirect elsewhere.
+- `hat usage --recorded` and `hat statusline` never send a token anywhere. `--recorded` reads each account's credentials file only to tell a signed-out account from one with nothing recorded.
+- hat never renews a sign-in itself. When `hat usage` finds an expired one, it runs `claude mcp list` as that account and Claude renews it. Two programs renewing the same sign-in sign each other out.
 - hat keeps its own files in two places: settings in `%APPDATA%\hat` on Windows or `~/.config/hat` on Linux, and recorded usage in `%LOCALAPPDATA%\hat` or `~/.cache/hat`.
 
 ## Usage and the status line
 
-`hat usage` shows each account's 5-hour and weekly limits, and how old the numbers are. It reads them from the status line: Claude Code hands its status line command a documented `rate_limits` object, and `hat statusline` saves it per account before printing your line.
+`hat usage` shows each account's 5-hour and weekly limits, including per-model weekly limits like Fable's, and how old the numbers are. It asks Anthropic for them right now (see below). When that fails for an account, it shows what the status line last saved for it instead, and says why.
+
+The status line is the backup, and the only source for `hat usage --recorded`: Claude Code hands its status line command a documented `rate_limits` object, and `hat statusline` saves it per account before printing your line. That object has the 5-hour and weekly limits but not the per-model ones, and an account only records while you use it interactively, so a headless `claude -p` account never does.
 
 To start recording, add this to `~/.claude/settings.json`:
 
@@ -130,13 +132,13 @@ On Windows, which can't start a shell script directly, put `sh` in front of it:
 
 hat passes your command the same input, prints what it prints, and exits with its exit code. It runs your command directly, not through a shell, so wrap a shell snippet with pipes or `&&` as `hat statusline sh -c '...'`. If your command can't start at all, hat prints why in the status line. On Windows, write paths with forward slashes, as Claude Code's [status line docs](https://code.claude.com/docs/en/statusline) explain.
 
-Claude Code sends `rate_limits` only for Pro, Max, and Ultra plans, and only after the first answer in a session. Until an account has used Claude with the status line set, `hat usage` says how to start recording for it. A window whose reset time has passed is left out, as Claude Code does.
+Claude Code sends `rate_limits` only for Pro, Max, and Ultra plans, and only after the first answer in a session. Until an account has used Claude with the status line set, `hat usage --recorded` says how to start recording for it. A window whose reset time has passed is left out, as Claude Code does.
 
-### `--live` is unofficial
+### Asking Anthropic is unofficial
 
-`hat usage --live` asks Anthropic for the numbers right now, through the endpoint behind Claude Code's own `/usage` screen. That endpoint is undocumented, so it may change or stop working at any time. When it does, `--live` says so, and plain `hat usage` keeps working.
+`hat usage` asks Anthropic for the numbers through the endpoint behind Claude Code's own `/usage` screen. That endpoint is undocumented, so it may change or stop working at any time. When it does, `hat usage` says so on each account and falls back to the recorded numbers, and `hat usage --recorded` keeps working on its own.
 
-`hat usage --json` and `hat usage --live --json` print the same shape. Each row has `account`, `kind`, `email`, `limits`, `asOf`, and, when something's wrong, a `problem` with a stable `code`: `not_signed_in`, `no_usage_recorded`, `sign_in_expired`, `sign_in_rejected`, `rate_limited`, `unreachable`, or `unexpected_response`.
+`hat usage --json` and `hat usage --recorded --json` print the same shape. Each row has `account`, `kind`, `email`, `limits`, `asOf`, `source` (`live` or `recorded`, where the limits came from), and, when something's wrong, a `problem` with a stable `code`: `not_signed_in`, `no_usage_recorded`, `sign_in_expired`, `sign_in_rejected`, `rate_limited`, `unreachable`, or `unexpected_response`. A row with both `limits` and a `problem` is a live check that failed, showing the recorded limits.
 
 ## Sharing more
 

@@ -243,7 +243,7 @@ func TestMacOSRunsHelpVersionAndAStatusLineThatRecordsNothing(t *testing.T) {
 	cases := map[Handling][][]string{
 		RunNormally:       {{}, {"help"}, {"-h"}, {"--help"}, {"version"}, {"--version"}},
 		StatusLineOnly:    {{"statusline"}, {"statusline", "sh", "~/.claude/statusline.sh"}},
-		RefuseUnsupported: {{"work"}, {"usage"}, {"usage", "--live"}, {"rm", "work"}, {"upgrade"}, {"work", "--help"}},
+		RefuseUnsupported: {{"work"}, {"usage"}, {"usage", "--recorded"}, {"rm", "work"}, {"upgrade"}, {"work", "--help"}},
 	}
 	for want, commandLines := range cases {
 		for _, args := range commandLines {

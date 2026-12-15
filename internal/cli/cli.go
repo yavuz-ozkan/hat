@@ -29,8 +29,9 @@ const helpText = `hat runs Claude Code as several accounts side by side.
 
 Usage:
   hat <account> [claude arguments]   start Claude as that account
-  hat usage [--json]                 every account's plan limits, as Claude last reported them
-  hat usage --live [--json]          ask Anthropic right now (unofficial, see below)
+  hat usage [--json]                 every account's plan limits, asked of Anthropic right now
+                                     (unofficial, see below)
+  hat usage --recorded [--json]      the same, from what Claude's status line last saved
   hat statusline [command ...]       record plan limits for "hat usage"; set it as
                                      Claude Code's statusLine command
   hat rm <account>                   delete an account hat made
@@ -49,9 +50,11 @@ settings, skills, plugins, memory, and history are shared with the main
 account (~/.claude, started with plain "claude"). Other ~/.claude-* folders
 are shown by "usage" and otherwise left alone.
 
-"hat usage" reads what "hat statusline" recorded and sends nothing anywhere.
-"hat usage --live" is unofficial: it sends each account's token to an
-undocumented Anthropic endpoint that may change or stop working.
+"hat usage" is unofficial: it sends each account's token to an undocumented
+Anthropic endpoint that may change or stop working. When that fails for an
+account, it shows what "hat statusline" recorded instead.
+"hat usage --recorded" reads only what "hat statusline" recorded and sends
+nothing anywhere.
 `
 
 type App struct {
