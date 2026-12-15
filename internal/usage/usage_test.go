@@ -173,7 +173,13 @@ func TestMeasureExplainsAFailedConnectionInPlainWords(t *testing.T) {
 		fmt.Fprint(w, `{"limits":[`)
 	}))
 	t.Cleanup(cutOff.Close)
-	for name, srv := range map[string]*httptest.Server{"never connects": stopped, "drops mid-answer": cutOff} {
+	servers := map[string]*httptest.Server{
+		"never connects":                   stopped,
+		"drops before the promised length": cutOff,
+		"drops with no promised length":    server(t, 200, `{"limits":[`),
+		"drops before any answer":          server(t, 200, ""),
+	}
+	for name, srv := range servers {
 		row := checker(srv).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
 
 		if row.Problem == nil || row.Problem.Code != Unreachable || row.Problem.Message != couldntReachAnthropic {

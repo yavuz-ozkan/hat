@@ -2,8 +2,8 @@ package usage
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"time"
@@ -85,10 +85,6 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 		return nil, &Problem{UnexpectedResponse, fmt.Sprintf("Usage check failed with HTTP %d. Try again; if it keeps failing, Anthropic may have changed the usage endpoint. hat usage --recorded doesn't depend on it.", resp.StatusCode)}
 	}
 
-	answer, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, &Problem{Unreachable, couldntReachAnthropic}
-	}
 	var body struct {
 		Limits *[]struct {
 			Kind     string   `json:"kind"`
@@ -104,8 +100,10 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 	changed := func(detail string) *Problem {
 		return &Problem{UnexpectedResponse, "Anthropic's usage answer wasn't in the expected shape (" + detail + "), so the usage endpoint may have changed. hat usage --recorded doesn't depend on it."}
 	}
-	if err := json.Unmarshal(answer, &body); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&body); isUnexpectedShape(err) {
 		return nil, changed(err.Error())
+	} else if err != nil {
+		return nil, &Problem{Unreachable, couldntReachAnthropic}
 	}
 	if body.Limits == nil {
 		return nil, changed("no limits list")
@@ -127,6 +125,14 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 		limits = append(limits, limit)
 	}
 	return limits, nil
+}
+
+// isUnexpectedShape is true for a whole answer that isn't the JSON hat knows.
+// Any other decoding error means the connection dropped before the end.
+func isUnexpectedShape(err error) bool {
+	var notJSON *json.SyntaxError
+	var wrongType *json.UnmarshalTypeError
+	return errors.As(err, &notJSON) || errors.As(err, &wrongType)
 }
 
 func limitLabel(kind string) string {
