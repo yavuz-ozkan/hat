@@ -174,10 +174,10 @@ func TestMeasureExplainsAFailedConnectionInPlainWords(t *testing.T) {
 	}))
 	t.Cleanup(cutOff.Close)
 	servers := map[string]*httptest.Server{
-		"never connects":                   stopped,
-		"drops before the promised length": cutOff,
-		"drops with no promised length":    server(t, 200, `{"limits":[`),
-		"drops before any answer":          server(t, 200, ""),
+		"never connects":                 stopped,
+		"cut before the promised length": cutOff,
+		"stops partway through":          server(t, 200, `{"limits":[`),
+		"ends before any answer":         server(t, 200, ""),
 	}
 	for name, srv := range servers {
 		row := checker(srv).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
@@ -185,6 +185,16 @@ func TestMeasureExplainsAFailedConnectionInPlainWords(t *testing.T) {
 		if row.Problem == nil || row.Problem.Code != Unreachable || row.Problem.Message != couldntReachAnthropic {
 			t.Errorf("%s: problem = %+v", name, row.Problem)
 		}
+	}
+}
+
+func TestMeasureKeepsParserWordsOutOfTheMessage(t *testing.T) {
+	signInPage := server(t, 200, "<html>Sign in to this network</html>")
+
+	row := checker(signInPage).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+
+	if row.Problem == nil || row.Problem.Code != UnexpectedResponse || strings.Contains(row.Problem.Message, "invalid character") {
+		t.Errorf("problem = %+v", row.Problem)
 	}
 }
 
@@ -210,6 +220,17 @@ func TestLiveOrRecordedFallsBackWhenTheLiveCheckFails(t *testing.T) {
 		t.Fatalf("row = %+v", row)
 	}
 	if row.Problem == nil || row.Problem.Code != UnexpectedResponse || !strings.Contains(row.Problem.Message, "status line last saved") {
+		t.Errorf("problem = %+v", row.Problem)
+	}
+}
+
+func TestLiveOrRecordedKeepsTheCommandToRunLast(t *testing.T) {
+	live := checker(server(t, 200, okBody)).Measure(accountWithSignIn(t, "expired-token", now.Add(-time.Hour)))
+	recorded := Row{Limits: []Limit{{Kind: "seven_day", Percent: 10}}, Source: FromRecorded}
+
+	row := LiveOrRecorded(live, recorded)
+
+	if row.Problem == nil || row.Problem.Code != SignInExpired || !strings.HasSuffix(row.Problem.Message, "sign in again: hat work") {
 		t.Errorf("problem = %+v", row.Problem)
 	}
 }

@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
@@ -31,7 +32,7 @@ func (a App) usage(args []string) int {
 	}
 	rows := a.recordedRows(accounts)
 	if live {
-		rows = a.liveRows(accounts, rows)
+		rows = a.liveRows(accounts)
 	}
 
 	if asJSON {
@@ -54,26 +55,37 @@ func (a App) usage(args []string) int {
 }
 
 func (a App) recordedRows(accounts []account.Account) []usage.Row {
-	now := time.Now()
 	rows := make([]usage.Row, 0, len(accounts))
 	for _, acct := range accounts {
-		path, _ := a.Layout.UsageFile(acct.ConfigDir)
-		rows = append(rows, usage.Recorded(acct, path, now))
+		rows = append(rows, a.recordedRow(acct))
 	}
 	return rows
 }
 
-// liveRows asks Anthropic for each account, falling back to its recorded row
-// when that fails. recorded holds one row per account, in the same order.
-func (a App) liveRows(accounts []account.Account, recorded []usage.Row) []usage.Row {
-	checker := usage.Checker{Client: usage.LiveClient(), Endpoint: usage.Endpoint, Now: time.Now}
-	rows := make([]usage.Row, 0, len(accounts))
-	for i, acct := range accounts {
+func (a App) recordedRow(acct account.Account) usage.Row {
+	path, _ := a.Layout.UsageFile(acct.ConfigDir)
+	return usage.Recorded(acct, path, time.Now())
+}
+
+// liveRows asks Anthropic for every account at the same time, so a network
+// that doesn't answer costs one timeout, not one per account. An account
+// whose check fails falls back to what its status line recorded, read after
+// the check so a window that reset while hat waited is left out.
+func (a App) liveRows(accounts []account.Account) []usage.Row {
+	for _, acct := range accounts {
 		if usage.NeedsRenewal(acct, time.Now()) {
 			a.renew(acct)
 		}
-		rows = append(rows, usage.LiveOrRecorded(checker.Measure(acct), recorded[i]))
 	}
+	rows := make([]usage.Row, len(accounts))
+	var asking sync.WaitGroup
+	for i, acct := range accounts {
+		asking.Go(func() {
+			live := a.LiveUsage.Measure(acct)
+			rows[i] = usage.LiveOrRecorded(live, a.recordedRow(acct))
+		})
+	}
+	asking.Wait()
 	return rows
 }
 

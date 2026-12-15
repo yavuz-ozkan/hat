@@ -30,6 +30,10 @@ func LiveClient() *http.Client {
 	}
 }
 
+func LiveChecker() Checker {
+	return Checker{Client: LiveClient(), Endpoint: Endpoint, Now: time.Now}
+}
+
 type Checker struct {
 	Client   *http.Client
 	Endpoint string
@@ -48,7 +52,7 @@ func (c Checker) Measure(acct account.Account) Row {
 		row.Problem = &Problem{NotSignedIn, "Not signed in. Run: " + acct.SignInHint()}
 		return row
 	case !signIn.freshAt(c.Now()):
-		row.Problem = &Problem{SignInExpired, "Sign-in expired and Claude couldn't renew it. Sign in again: " + acct.SignInHint()}
+		row.Problem = &Problem{SignInExpired, "Sign-in expired and Claude couldn't renew it, which also happens with no internet connection. If you're online, sign in again: " + acct.SignInHint()}
 		return row
 	}
 
@@ -100,9 +104,11 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 	changed := func(detail string) *Problem {
 		return &Problem{UnexpectedResponse, "Anthropic's usage answer wasn't in the expected shape (" + detail + "), so the usage endpoint may have changed. hat usage --recorded doesn't depend on it."}
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); isUnexpectedShape(err) {
-		return nil, changed(err.Error())
-	} else if err != nil {
+	switch err := json.NewDecoder(resp.Body).Decode(&body); {
+	case err == nil:
+	case isUnexpectedShape(err):
+		return nil, changed("it wasn't JSON hat could read")
+	default:
 		return nil, &Problem{Unreachable, couldntReachAnthropic}
 	}
 	if body.Limits == nil {
@@ -128,7 +134,9 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 }
 
 // isUnexpectedShape is true for a whole answer that isn't the JSON hat knows.
-// Any other decoding error means the connection dropped before the end.
+// Any other decoding error means the answer ended early. hat can't tell an
+// empty or short answer from a dropped connection, so it reports the
+// connection.
 func isUnexpectedShape(err error) bool {
 	var notJSON *json.SyntaxError
 	var wrongType *json.UnmarshalTypeError

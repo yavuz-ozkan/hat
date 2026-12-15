@@ -11,6 +11,7 @@ import (
 	"github.com/yavuz-ozkan/hat/internal/cli"
 	"github.com/yavuz-ozkan/hat/internal/layout"
 	"github.com/yavuz-ozkan/hat/internal/upgrade"
+	"github.com/yavuz-ozkan/hat/internal/usage"
 )
 
 // version is set at release time with -ldflags "-X main.version=1.2.3".
@@ -63,6 +64,7 @@ func main() {
 		Version:       versionOf(version, moduleVersion()),
 		Releases:      upgrade.ReleasesAt(cmp.Or(os.Getenv("HAT_RELEASES_URL"), upgrade.DefaultReleasesURL)),
 		InstalledPath: upgrade.InstalledPath,
+		LiveUsage:     usage.LiveChecker(),
 	}
 	os.Exit(app.Run(os.Args[1:]))
 }

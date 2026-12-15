@@ -26,7 +26,7 @@ func newHarness(t *testing.T) harness {
 	mustWrite(t, filepath.Join(l.MainDir, "CLAUDE.md"), "shared instructions")
 	mustWrite(t, l.MainStateFile, `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"}}}`)
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
-	return harness{app: App{Layout: l, Out: out, Err: errOut, Version: "test"}, out: out, err: errOut, layout: l}
+	return harness{app: App{Layout: l, Out: out, Err: errOut, Version: "test", LiveUsage: nothingMayBeSent(t)}, out: out, err: errOut, layout: l}
 }
 
 func mustWrite(t *testing.T, path, content string) {

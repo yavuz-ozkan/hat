@@ -58,13 +58,14 @@ type Row struct {
 
 // LiveOrRecorded is the live row, unless the live check failed and the status
 // line recorded limits for the account. Then it's those limits, with the live
-// problem kept so the person sees why the numbers are older.
+// problem kept so the person sees why the numbers are older. The problem
+// comes last because it can end in the command to run.
 func LiveOrRecorded(live, recorded Row) Row {
 	if live.Problem == nil || len(recorded.Limits) == 0 {
 		return live
 	}
 	live.Limits, live.AsOf, live.Source = recorded.Limits, recorded.AsOf, FromRecorded
-	live.Problem = &Problem{live.Problem.Code, live.Problem.Message + " Showing what Claude's status line last saved."}
+	live.Problem = &Problem{live.Problem.Code, "Showing what Claude's status line last saved. " + live.Problem.Message}
 	return live
 }
 

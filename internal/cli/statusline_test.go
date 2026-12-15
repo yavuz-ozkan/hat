@@ -162,7 +162,7 @@ func TestUsageShowsRecordedLimitsWithoutSendingAnything(t *testing.T) {
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, work.CredentialsFile, `{"claudeAiOauth":{"accessToken":"not-sent","expiresAt":1}}`)
+	mustWrite(t, work.CredentialsFile, signedIn("not-sent"))
 	h.out.Reset()
 
 	code := h.app.Run([]string{"usage", "--recorded", "--json"})
@@ -205,7 +205,7 @@ func TestUsageLiveFlagSaysItIsTheDefaultNow(t *testing.T) {
 
 	code := h.app.Run([]string{"usage", "--live"})
 
-	if code != exitBadArgs || !strings.Contains(h.err.String(), "Run hat usage") || h.out.Len() != 0 {
+	if code != exitBadArgs || !strings.Contains(h.err.String(), "--live is gone") || h.out.Len() != 0 {
 		t.Errorf("exit %d, stderr %q, stdout %q", code, h.err, h.out)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/yavuz-ozkan/hat/internal/state"
 	"github.com/yavuz-ozkan/hat/internal/terminal"
 	"github.com/yavuz-ozkan/hat/internal/upgrade"
+	"github.com/yavuz-ozkan/hat/internal/usage"
 )
 
 const (
@@ -64,6 +65,7 @@ type App struct {
 	Err           io.Writer
 	Version       string
 	Releases      upgrade.Source
+	LiveUsage     usage.Checker
 	InstalledPath func() (string, error)
 }
 
@@ -308,7 +310,7 @@ func (a App) remove(args []string) int {
 	}
 	acct := account.Named(a.Layout, name)
 	if _, err := os.Stat(acct.ConfigDir); errors.Is(err, os.ErrNotExist) {
-		return a.fail(exitBadArgs, "there's no account named %s (%s doesn't exist). Run hat usage to see your accounts.", name, acct.ConfigDir)
+		return a.fail(exitBadArgs, "there's no account named %s (%s doesn't exist). Run hat usage --recorded to see your accounts.", name, acct.ConfigDir)
 	}
 	if acct.Kind == account.Unmanaged {
 		return a.fail(exitBadArgs, "%s wasn't made by hat, so hat won't delete it. Delete it yourself if you mean to.", acct.ConfigDir)
