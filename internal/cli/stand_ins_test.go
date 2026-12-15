@@ -40,7 +40,7 @@ func actAsOwnStatusLine() {
 }
 
 func actAsHat(home string) {
-	app := App{Layout: testLayout(home), In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Version: "test"}
+	app := App{Layout: testLayout(home), In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Version: "test", CanAsk: true}
 	os.Exit(app.Run(os.Args[1:]))
 }
 

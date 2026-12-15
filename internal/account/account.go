@@ -34,6 +34,10 @@ type Account struct {
 	StateFile       string
 }
 
+func (a Account) Exists() bool {
+	return !notCreatedYet(a.ConfigDir)
+}
+
 func (a Account) SignInHint() string {
 	switch a.Kind {
 	case Main:

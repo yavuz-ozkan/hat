@@ -61,7 +61,7 @@ After that, `hat upgrade` installs each new release in place.
 ## Commands
 
 ```
-hat work                     start Claude as the work account
+hat work                     start Claude as the work account; asks before creating it
 hat work --resume            any Claude arguments pass straight through
 hat usage                    every account's plan limits on one screen, asked of Anthropic now
 hat usage --json             the same, for scripts and agents
@@ -73,6 +73,8 @@ hat version                  show the installed version
 ```
 
 Account names use lowercase letters, digits, and dashes, like `work` or `client-a`. Plain `claude` stays your main account.
+
+hat asks before it creates an account, so a typo like `hat wrok` doesn't leave one behind. A script can start an account you already have, but can't create one: the first run needs you there to confirm and sign in.
 
 ## How it works
 

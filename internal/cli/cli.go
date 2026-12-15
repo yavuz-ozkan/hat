@@ -29,7 +29,8 @@ const (
 const helpText = `hat runs Claude Code as several accounts side by side.
 
 Usage:
-  hat <account> [claude arguments]   start Claude as that account
+  hat <account> [claude arguments]   start Claude as that account; asks before
+                                     creating a new one
   hat usage [--json]                 every account's plan limits, asked of Anthropic right now
                                      (unofficial, see below)
   hat usage --recorded [--json]      the same, from what Claude's status line last saved
@@ -61,6 +62,7 @@ nothing anywhere.
 type App struct {
 	Layout        layout.Layout
 	In            io.Reader
+	CanAsk        bool // a person is at In and can answer a question
 	Out           io.Writer
 	Err           io.Writer
 	Version       string
@@ -198,11 +200,25 @@ func (a App) launch(name string, claudeArgs []string) int {
 	}
 	acct := account.Named(a.Layout, name)
 	if acct.Kind == account.Unmanaged {
-		return a.fail(exitBadArgs, "%s wasn't made by hat, so hat leaves it alone. Start it with CLAUDE_CONFIG_DIR=%s claude.", acct.ConfigDir, acct.ConfigDir)
+		return a.leaveAlone(acct)
 	}
 	runner, err := a.runner()
 	if err != nil {
 		return a.fail(exitFailed, "%v.", err)
+	}
+	if !acct.Exists() {
+		if !a.CanAsk {
+			return a.fail(exitBadArgs, "there's no account named %s. %s To create it, run hat %s in a terminal, where you can confirm and sign in.", name, a.yourAccounts(), name)
+		}
+		if !a.confirmNewAccount(name) {
+			say(a.Err, "Nothing was created.")
+			return exitFailed
+		}
+		// An answer takes long enough for something else to have made the
+		// folder meanwhile, so look again at whose it is.
+		if acct = account.Named(a.Layout, name); acct.Kind == account.Unmanaged {
+			return a.leaveAlone(acct)
+		}
 	}
 	a.warnAboutAmbientCredentials(name)
 	a.warnWhenMainHasNoSharedFolders(name)
@@ -234,6 +250,10 @@ func (a App) launch(name string, claudeArgs []string) int {
 		return a.fail(exitFailed, "couldn't start Claude (%s): %v. Install Claude Code, or check that \"claude\" runs on its own.", runner.Executable, err)
 	}
 	return code
+}
+
+func (a App) leaveAlone(acct account.Account) int {
+	return a.fail(exitBadArgs, "%s wasn't made by hat, so hat leaves it alone. Start it with CLAUDE_CONFIG_DIR=%s claude.", acct.ConfigDir, acct.ConfigDir)
 }
 
 // ambientCredentials are the variables Claude Code signs in with ahead of
