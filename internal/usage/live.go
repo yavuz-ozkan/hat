@@ -3,6 +3,7 @@ package usage
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"time"
@@ -19,6 +20,8 @@ const (
 	betaFlag    = "oauth-2025-04-20"
 	renewMargin = time.Minute
 )
+
+const couldntReachAnthropic = "Couldn't reach Anthropic. Check your internet connection, and your VPN or proxy if you use one, then run hat usage again."
 
 func LiveClient() *http.Client {
 	return &http.Client{
@@ -68,7 +71,7 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 	req.Header.Set("anthropic-beta", betaFlag)
 	resp, err := c.Client.Do(req)
 	if err != nil {
-		return nil, &Problem{Unreachable, "Couldn't reach Anthropic: " + err.Error()}
+		return nil, &Problem{Unreachable, couldntReachAnthropic}
 	}
 	defer resp.Body.Close()
 
@@ -82,6 +85,10 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 		return nil, &Problem{UnexpectedResponse, fmt.Sprintf("Usage check failed with HTTP %d. Try again; if it keeps failing, Anthropic may have changed the usage endpoint. hat usage --recorded doesn't depend on it.", resp.StatusCode)}
 	}
 
+	answer, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, &Problem{Unreachable, couldntReachAnthropic}
+	}
 	var body struct {
 		Limits *[]struct {
 			Kind     string   `json:"kind"`
@@ -97,7 +104,7 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 	changed := func(detail string) *Problem {
 		return &Problem{UnexpectedResponse, "Anthropic's usage answer wasn't in the expected shape (" + detail + "), so the usage endpoint may have changed. hat usage --recorded doesn't depend on it."}
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.Unmarshal(answer, &body); err != nil {
 		return nil, changed(err.Error())
 	}
 	if body.Limits == nil {

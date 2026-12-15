@@ -165,6 +165,23 @@ func TestMeasureMapsHTTPErrorsToCodes(t *testing.T) {
 	}
 }
 
+func TestMeasureExplainsAFailedConnectionInPlainWords(t *testing.T) {
+	stopped := server(t, 200, okBody)
+	stopped.Close()
+	cutOff := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		fmt.Fprint(w, `{"limits":[`)
+	}))
+	t.Cleanup(cutOff.Close)
+	for name, srv := range map[string]*httptest.Server{"never connects": stopped, "drops mid-answer": cutOff} {
+		row := checker(srv).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
+
+		if row.Problem == nil || row.Problem.Code != Unreachable || row.Problem.Message != couldntReachAnthropic {
+			t.Errorf("%s: problem = %+v", name, row.Problem)
+		}
+	}
+}
+
 func TestLiveOrRecordedKeepsAWorkingLiveRow(t *testing.T) {
 	live := checker(server(t, 200, okBody)).Measure(accountWithSignIn(t, "good-token", now.Add(time.Hour)))
 	recorded := Row{Limits: []Limit{{Kind: "seven_day", Percent: 10}}, Source: FromRecorded}
