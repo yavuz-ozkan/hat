@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,6 +43,32 @@ func TestConfirmNewAccountTakesYesInAnyCase(t *testing.T) {
 		if !h.app.confirmNewAccount("work") {
 			t.Errorf("answer %q wasn't taken as yes", answer)
 		}
+	}
+}
+
+// answersYesAfter runs meanwhile, then answers yes, the way something else can
+// act while a person reads the question.
+type answersYesAfter struct{ meanwhile func() }
+
+func (a answersYesAfter) Read(p []byte) (int, error) {
+	a.meanwhile()
+	return copy(p, "y\n"), nil
+}
+
+func TestLaunchLeavesAloneAFolderSomethingElseMadeDuringTheQuestion(t *testing.T) {
+	h := harnessWithWorkAccount(t)
+	theirs := account.Named(h.layout, "client").ConfigDir
+	h.app.CanAsk, h.app.In = true, answersYesAfter{func() {
+		mustWrite(t, filepath.Join(theirs, ".claude.json"), "{}")
+	}}
+
+	code := h.app.Run([]string{"client"})
+
+	if code != exitBadArgs || !strings.Contains(h.err.String(), "wasn't made by hat") {
+		t.Errorf("exit %d, printed %q", code, h.err)
+	}
+	if entries, err := os.ReadDir(theirs); err != nil || len(entries) != 1 {
+		t.Errorf("hat wrote in a folder it didn't make: %v, %v", entries, err)
 	}
 }
 

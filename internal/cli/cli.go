@@ -198,15 +198,11 @@ func (a App) launch(name string, claudeArgs []string) int {
 	if err := a.checkAccountName(name); err != nil {
 		return a.fail(exitBadArgs, "%v.", err)
 	}
-	acct := account.Named(a.Layout, name)
-	if acct.Kind == account.Unmanaged {
-		return a.fail(exitBadArgs, "%s wasn't made by hat, so hat leaves it alone. Start it with CLAUDE_CONFIG_DIR=%s claude.", acct.ConfigDir, acct.ConfigDir)
-	}
 	runner, err := a.runner()
 	if err != nil {
 		return a.fail(exitFailed, "%v.", err)
 	}
-	if !acct.Exists() {
+	if !account.Named(a.Layout, name).Exists() {
 		if !a.CanAsk {
 			return a.fail(exitBadArgs, "there's no account named %s. %s To create it, run hat %s in a terminal, where you can confirm and sign in.", name, a.yourAccounts(), name)
 		}
@@ -214,6 +210,12 @@ func (a App) launch(name string, claudeArgs []string) int {
 			say(a.Err, "Nothing was created.")
 			return exitFailed
 		}
+	}
+	// Whose folder this is gets decided after the question: an answer takes
+	// long enough for something else to have made the folder meanwhile.
+	acct := account.Named(a.Layout, name)
+	if acct.Kind == account.Unmanaged {
+		return a.fail(exitBadArgs, "%s wasn't made by hat, so hat leaves it alone. Start it with CLAUDE_CONFIG_DIR=%s claude.", acct.ConfigDir, acct.ConfigDir)
 	}
 	a.warnAboutAmbientCredentials(name)
 	a.warnWhenMainHasNoSharedFolders(name)
