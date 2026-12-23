@@ -281,3 +281,60 @@ func TestSignInHintIsTheCommandForEachKindOfAccount(t *testing.T) {
 		}
 	}
 }
+
+// toolWithANote is a tool whose limits hat doesn't read.
+func toolWithANote() tool.Tool {
+	return tool.Tool{ID: "quiet", Name: "Quiet", Command: "quiet", LimitsNote: "hat doesn't show Quiet plan limits yet.", Home: tool.Home{EnvVar: "QUIET_HOME", SignInFile: "sign-in.json"}}
+}
+
+func TestWithoutLimitsOnlyLooksWhetherTheSignInFileIsThere(t *testing.T) {
+	side := account.Account{Name: "side", Tool: toolWithANote(), Kind: account.Managed, Dir: t.TempDir()}
+	// A folder can't be opened as a file, so a row that says signed in never
+	// tried to read the sign-in.
+	if err := os.Mkdir(side.SignInFile(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	row := WithoutLimits(side, FromLive)
+
+	if row.Problem != nil || row.Note != "hat doesn't show Quiet plan limits yet." || row.Tool != "quiet" || row.Kind != "managed" || row.Source != FromLive || row.Limits == nil || row.Email != "" || row.AsOf != nil {
+		t.Errorf("row = %+v", row)
+	}
+}
+
+func TestWithoutLimitsSaysHowToSignIn(t *testing.T) {
+	side := account.Account{Name: "side", Tool: toolWithANote(), Kind: account.Managed, Dir: t.TempDir()}
+
+	row := WithoutLimits(side, FromRecorded)
+
+	if row.Problem == nil || row.Problem.Code != NotSignedIn || row.Problem.Message != "Not signed in. Run: hat side" || row.Note == "" {
+		t.Errorf("row = %+v, problem %+v", row, row.Problem)
+	}
+}
+
+func TestRenderSaysTheNoteInPlaceOfLimits(t *testing.T) {
+	signedIn := account.Account{Name: "side", Tool: toolWithANote(), Kind: account.Managed, Dir: t.TempDir()}
+	if err := os.WriteFile(signedIn.SignInFile(), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	signedOut := account.Account{Name: "fresh", Tool: toolWithANote(), Kind: account.Managed, Dir: t.TempDir()}
+	var out bytes.Buffer
+
+	Render(&out, []Row{WithoutLimits(signedIn, FromLive), WithoutLimits(signedOut, FromLive)}, Style{}, now)
+
+	want := "\nside       Quiet\n  Signed in. hat doesn't show Quiet plan limits yet.\n\nfresh      Quiet\n  Not signed in. Run: hat fresh\n  hat doesn't show Quiet plan limits yet.\n\n"
+	if out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
+
+func TestRowsSayWhichToolTheAccountRuns(t *testing.T) {
+	acct := accountWithSignIn(t, "good-token", now.Add(time.Hour))
+
+	live := checker(server(t, 200, okBody)).Measure(acct)
+	recorded := Recorded(acct, filepath.Join(t.TempDir(), "none.json"), now)
+
+	if live.Tool != "claude" || recorded.Tool != "claude" {
+		t.Errorf("live row is %q's and the recorded row %q's, want claude's", live.Tool, recorded.Tool)
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -129,5 +131,86 @@ func TestUsageTextSaysAskingAnthropicIsUnofficial(t *testing.T) {
 
 	if code != exitOK || !strings.Contains(h.out.String(), "Unofficial") {
 		t.Errorf("exit %d, printed %q", code, h.out)
+	}
+}
+
+func TestUsageNotesACodexAccountWithoutReadingOrSendingItsSignIn(t *testing.T) {
+	h := harnessWithCodex(t)
+	h.signedInCodexAccount(t, "side")
+	if _, err := h.app.Accounts.Create(mustName(t, "fresh"), h.codex); err != nil {
+		t.Fatal(err)
+	}
+	theirs := h.codex.Home.AccountDir("theirs")
+	mustWrite(t, filepath.Join(theirs, "installation_id"), "made-up-id")
+	if err := os.Mkdir(h.codex.Home.AccountDir("never-started"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code := h.app.Run([]string{"usage", "--json"})
+
+	var rows []map[string]any
+	if err := json.Unmarshal(h.out.Bytes(), &rows); code != exitOK || err != nil {
+		t.Fatalf("exit %d, %v: %s", code, err, h.out)
+	}
+	startTheirs := "CODEX_HOME=" + theirs + " codex"
+	if runtime.GOOS == "windows" {
+		startTheirs = "$env:CODEX_HOME='" + theirs + "'; codex"
+	}
+	note := "hat doesn't show Codex plan limits yet."
+	notSignedIn := func(run string) map[string]any {
+		return map[string]any{"code": "not_signed_in", "message": "Not signed in. Run: " + run}
+	}
+	want := []map[string]any{
+		{"account": "main", "kind": "main", "tool": "claude", "email": "", "limits": []any{}, "asOf": nil, "source": "live", "problem": notSignedIn("claude, then /login")},
+		{"account": "fresh", "kind": "managed", "tool": "codex", "email": "", "limits": []any{}, "asOf": nil, "source": "live", "problem": notSignedIn("hat fresh"), "note": note},
+		{"account": "side", "kind": "managed", "tool": "codex", "email": "", "limits": []any{}, "asOf": nil, "source": "live", "note": note},
+		{"account": "theirs", "kind": "unmanaged", "tool": "codex", "email": "", "limits": []any{}, "asOf": nil, "source": "live", "problem": notSignedIn(startTheirs), "note": note},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows = %v\nwant   %v", rows, want)
+	}
+	if strings.Contains(h.out.String(), "made-up-codex-token") {
+		t.Error("hat printed a Codex account's token")
+	}
+}
+
+func TestUsageTextSaysWhetherACodexAccountIsSignedIn(t *testing.T) {
+	h := harnessWithCodex(t)
+	h.signedInCodexAccount(t, "side")
+	if _, err := h.app.Accounts.Create(mustName(t, "fresh"), h.codex); err != nil {
+		t.Fatal(err)
+	}
+
+	code := h.app.Run([]string{"usage", "--recorded"})
+
+	want := "fresh      Codex\n" +
+		"  Not signed in. Run: hat fresh\n" +
+		"  hat doesn't show Codex plan limits yet.\n" +
+		"\n" +
+		"side       Codex\n" +
+		"  Signed in. hat doesn't show Codex plan limits yet.\n"
+	if code != exitOK || !strings.Contains(h.out.String(), want) {
+		t.Errorf("exit %d, printed %q, want it to hold %q", code, h.out, want)
+	}
+}
+
+func TestUsageLeavesOutANameThatIsTwoAccountsAndSaysWhy(t *testing.T) {
+	h := harnessWithCodex(t)
+	work := h.created(t, "work")
+	if err := h.app.prepare(work); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.app.Accounts.Create(mustName(t, "work"), h.codex); err != nil {
+		t.Fatal(err)
+	}
+
+	code := h.app.Run([]string{"usage", "--recorded", "--json"})
+
+	var rows []usage.Row
+	if err := json.Unmarshal(h.out.Bytes(), &rows); code != exitOK || err != nil || len(rows) != 1 || rows[0].Account != "main" {
+		t.Errorf("exit %d, %v, rows %+v, want only main", code, err, rows)
+	}
+	if warned := h.err.String(); !strings.HasPrefix(warned, "hat: warning: work is two accounts: Claude in "+work.Dir+" and Codex in ") {
+		t.Errorf("stderr = %q", warned)
 	}
 }

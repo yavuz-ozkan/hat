@@ -170,3 +170,62 @@ func namesIn(t *testing.T, dir string) []string {
 	}
 	return names
 }
+
+func TestAllReturnsANameHatMadeUnderTwoToolsBesideTheList(t *testing.T) {
+	d, first, second := twoTools(t)
+	write(t, mustCreate(t, d, first, "work").StateFile())
+	write(t, mustCreate(t, d, second, "work").StateFile())
+	write(t, mustCreate(t, d, second, "side").StateFile())
+
+	accounts, clashes, err := d.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(accounts) != 2 || accounts[1].Name != "side" {
+		t.Errorf("accounts = %+v, want main and side", accounts)
+	}
+	if len(clashes) != 1 || len(clashes[0].Accounts) != 2 || clashes[0].Accounts[0].Dir != first.Home.AccountDir("work") || clashes[0].Accounts[1].Dir != second.Home.AccountDir("work") {
+		t.Errorf("clashes = %+v, want work under both tools", clashes)
+	}
+}
+
+func TestAllListsANameOnceAsTheAccountItStarts(t *testing.T) {
+	d, first, second := twoTools(t)
+	folderHatDidNotMake(t, first, "work")
+	write(t, mustCreate(t, d, second, "work").StateFile())
+
+	accounts, clashes, err := d.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(accounts) != 2 || accounts[1].Tool.ID != second.ID || accounts[1].Kind != Managed || len(clashes) != 0 {
+		t.Errorf("accounts = %+v, clashes = %+v, want main and the work hat made", accounts, clashes)
+	}
+}
+
+func TestAllListsAFolderHoldingAnyFileItsToolListsBy(t *testing.T) {
+	home := t.TempDir()
+	listedByMarker := madeUpTool(home, "quiet")
+	listedByMarker.Home.ListedBy = []string{".hat", "started-here"}
+	d := Directory{Tools: []tool.Tool{listedByMarker}}
+	mustCreate(t, d, listedByMarker, "made-by-hat")
+	write(t, filepath.Join(listedByMarker.Home.AccountDir("started"), "started-here"))
+	if err := os.Mkdir(listedByMarker.Home.AccountDir("never-started"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	accounts, _, err := d.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, acct := range accounts {
+		got = append(got, acct.Name)
+	}
+	if want := []string{"main", "made-by-hat", "started"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("accounts = %v, want %v", got, want)
+	}
+}
