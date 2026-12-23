@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,17 +12,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yavuz-ozkan/hat/internal/fakecodex"
 )
 
 // launched is one run of hat in its own process. On Unix hat replaces itself
-// with Claude, which would end a test running it in-process.
+// with the tool, which would end a test running it in-process.
 type launched struct {
-	code   int
-	stderr string
-	calls  []claudeCall
+	code           int
+	stdout, stderr string
+	calls          []claudeCall
+	codexCalls     []fakecodex.Call
 }
 
-func installStandInClaude(t *testing.T, h harness) {
+// standIn puts a copy of this test binary at path, where TestMain acts as the
+// tool the copy is named for.
+func standIn(t *testing.T, path string) {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
@@ -33,33 +37,58 @@ func installStandInClaude(t *testing.T, h harness) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "claude"
-	if runtime.GOOS == "windows" {
-		name = "claude.exe"
-	}
-	mustWrite(t, filepath.Join(h.layout.Home, ".local", "bin", name), string(program))
-	if err := os.Chmod(filepath.Join(h.layout.Home, ".local", "bin", name), 0o755); err != nil {
+	mustWrite(t, path, string(program))
+	if err := os.Chmod(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
 
+func installStandInClaude(t *testing.T, h harness) {
+	t.Helper()
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name = "claude.exe"
+	}
+	standIn(t, filepath.Join(h.layout.Home, ".local", "bin", name))
+}
+
+// launch is how a test runs hat in its own process.
+type launch struct {
+	// dir is the folder hat starts in. Empty means a new one outside git.
+	dir string
+	// answer is what the person types if hat asks a question.
+	answer string
+	// env is added to an environment with no ambient credentials.
+	env []string
+}
+
 // launchHat runs hat with args in a folder outside git, with no ambient
-// credentials unless extraEnv sets them. It answers yes if hat asks.
+// credentials unless extraEnv sets them. It picks Claude if hat asks which
+// tool a new account is for.
 func launchHat(t *testing.T, h harness, extraEnv []string, args ...string) launched {
 	t.Helper()
-	claudeLog := filepath.Join(t.TempDir(), "claude-calls.jsonl")
+	return launch{answer: "claude\n", env: extraEnv}.hat(t, h, args...)
+}
+
+func (l launch) hat(t *testing.T, h harness, args ...string) launched {
+	t.Helper()
+	logs := t.TempDir()
+	claudeLog, codexLog := filepath.Join(logs, "claude-calls.jsonl"), filepath.Join(logs, "codex-calls.jsonl")
 	cmd := exec.Command(os.Args[0], args...)
-	cmd.Dir = t.TempDir()
+	cmd.Dir = l.dir
+	if cmd.Dir == "" {
+		cmd.Dir = t.TempDir()
+	}
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if !slices.Contains(h.claude.AmbientCredentials, strings.ToUpper(name)) {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(cmd.Env, "HAT_TEST_HOME="+h.layout.Home, "HAT_TEST_CLAUDE_LOG="+claudeLog)
-	cmd.Env = append(cmd.Env, extraEnv...)
-	var stderr bytes.Buffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader("y\n"), io.Discard, &stderr
+	cmd.Env = append(cmd.Env, "PATH="+h.bin, "HAT_TEST_HOME="+h.layout.Home, "HAT_TEST_CLAUDE_LOG="+claudeLog, "FAKECODEX_LOG="+codexLog)
+	cmd.Env = append(cmd.Env, l.env...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(l.answer), &stdout, &stderr
 
 	err := cmd.Run()
 
@@ -67,7 +96,11 @@ func launchHat(t *testing.T, h harness, extraEnv []string, args ...string) launc
 	if err != nil && !errors.As(err, &exited) {
 		t.Fatal(err)
 	}
-	return launched{code: cmd.ProcessState.ExitCode(), stderr: stderr.String(), calls: readClaudeCalls(t, claudeLog)}
+	codexCalls, err := fakecodex.ReadCalls(codexLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return launched{code: cmd.ProcessState.ExitCode(), stdout: stdout.String(), stderr: stderr.String(), calls: readClaudeCalls(t, claudeLog), codexCalls: codexCalls}
 }
 
 func readClaudeCalls(t *testing.T, path string) []claudeCall {
@@ -124,6 +157,9 @@ func TestLaunchSignsANewAccountInThenStartsClaudeAsIt(t *testing.T) {
 		}
 	}
 	checkStartedAsTheAccount(t, h, run.calls[2])
+	if want := "First run for 'work'. A browser window will open: sign in with the work account.\n"; run.stdout != want {
+		t.Errorf("printed %q, want %q", run.stdout, want)
+	}
 }
 
 func TestLaunchStartsAnExistingAccountWithoutSigningIn(t *testing.T) {
@@ -141,8 +177,8 @@ func TestLaunchStartsAnExistingAccountWithoutSigningIn(t *testing.T) {
 		t.Fatalf("exit %d, calls %+v; stderr %s", run.code, run.calls, run.stderr)
 	}
 	checkStartedAsTheAccount(t, h, run.calls[0])
-	if run.stderr != "" {
-		t.Errorf("asked or warned with nothing wrong: %s", run.stderr)
+	if run.stderr != "" || run.stdout != "" {
+		t.Errorf("asked, warned, or greeted with nothing new: %s%s", run.stdout, run.stderr)
 	}
 }
 

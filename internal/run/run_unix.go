@@ -20,7 +20,9 @@ func (p Program) Interactive(env []string, args []string) (int, error) {
 // included.
 const maxArgumentBytes = 128 << 10
 
-func fitsACommandLine(argv []string) bool {
+// fitsACommandLine ignores the margin: Linux limits each argument, and a
+// second start passes the same arguments on.
+func fitsACommandLine(argv []string, _ int) bool {
 	for _, arg := range argv {
 		if len(arg) >= maxArgumentBytes {
 			return false

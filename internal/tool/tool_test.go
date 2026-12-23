@@ -3,6 +3,7 @@ package tool
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,5 +56,18 @@ func TestNamedTakesOnlyAnExactID(t *testing.T) {
 		if got, ok := Named(tools, answer); ok {
 			t.Errorf("Named(%q) picked %q", answer, got.ID)
 		}
+	}
+}
+
+func TestShareableLeavesAlsoShareToTheToolItNamesItemsOf(t *testing.T) {
+	also := []string{"my-skill-data"}
+	takes := Tool{Shared: []string{"skills"}, TakesAlsoShare: true}
+	doesNot := Tool{Shared: []string{"skills"}}
+
+	if items, err := takes.Shareable(also); err != nil || !slices.Equal(items, []string{"skills", "my-skill-data"}) {
+		t.Errorf("the tool alsoShare is for shares %q, %v", items, err)
+	}
+	if items, err := doesNot.Shareable(also); err != nil || !slices.Equal(items, []string{"skills"}) {
+		t.Errorf("another tool shares %q, %v, want only its own list", items, err)
 	}
 }

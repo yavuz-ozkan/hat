@@ -19,19 +19,23 @@ type harness struct {
 	out, err *bytes.Buffer
 	layout   layout.Layout
 	claude   tool.Tool
+	codex    tool.Tool
+	// bin is the only folder on PATH when hat runs in its own process, so
+	// the machine's own Claude and Codex are never the ones started.
+	bin string
 }
 
 func newHarness(t *testing.T) harness {
 	t.Helper()
 	l := testLayout(t.TempDir())
 	app := testApp(l)
-	claude := app.Accounts.Tools[0]
+	claude, codex := app.Accounts.Tools[0], app.Accounts.Tools[1]
 	mustWrite(t, filepath.Join(claude.Home.Main, "projects", "repo", "memory", "MEMORY.md"), "shared memory")
 	mustWrite(t, filepath.Join(claude.Home.Main, "CLAUDE.md"), "shared instructions")
 	mustWrite(t, claude.Home.MainStateFile, `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"}}}`)
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
 	app.Out, app.Err, app.Version, app.LiveUsage = out, errOut, "test", nothingMayBeSent(t)
-	return harness{app: app, out: out, err: errOut, layout: l, claude: claude}
+	return harness{app: app, out: out, err: errOut, layout: l, claude: claude, codex: codex, bin: t.TempDir()}
 }
 
 func mustName(t *testing.T, text string) account.Name {
@@ -216,6 +220,29 @@ func TestBadArgumentsExplainTheFix(t *testing.T) {
 		h := newHarness(t)
 		if code := h.app.Run(args); code != exitBadArgs || !strings.Contains(h.err.String(), want) {
 			t.Errorf("%v: exit %d, stderr %q, want %q", args, code, h.err, want)
+		}
+	}
+}
+
+func TestHelpSaysHowAccountsOfBothToolsStart(t *testing.T) {
+	h := newHarness(t)
+
+	code := h.app.Run([]string{"help"})
+
+	wants := []string{
+		"hat runs Claude Code and Codex as several accounts side by side, with one memory.\n\nUsage:\n  hat <account> [arguments]          start that account's tool with your arguments;\n",
+		"  hat work                           work is a Claude account: starts Claude Code\n  hat side resume --last             side is a Codex account: starts Codex\n  hat usage --json\n  hat statusline ~/.claude/statusline.sh\n  hat statusline sh ~/.claude/statusline.sh   the same on Windows, where a script needs sh\n",
+		"  hat statusline [command ...]       record plan limits for \"hat usage\"; set it as\n                                     Claude Code's statusLine command\n",
+		"  hat upgrade                        install the newest release\n  hat version                        show the installed version\n",
+		"Other ~/.claude-* and ~/.codex-* folders are shown by \"usage\" and\notherwise left alone.\n",
+		"An account is one sign-in for one tool. You pick the tool once, when hat creates\nthe account.",
+		"A Codex session can only be resumed by the account that\nstarted it.",
+		"the ones Claude Code keeps under ~/.claude/projects.\n",
+		"\"hat usage\" is unofficial",
+	}
+	for _, want := range wants {
+		if code != exitOK || !strings.Contains(h.out.String(), want) {
+			t.Errorf("exit %d, help is missing %q", code, want)
 		}
 	}
 }

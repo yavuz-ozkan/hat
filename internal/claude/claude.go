@@ -27,6 +27,11 @@ func New(l layout.Layout) tool.Tool {
 	// The main account's state file sits beside its folder, not inside it,
 	// because the main account runs with CLAUDE_CONFIG_DIR unset.
 	mainStateFile := filepath.Join(l.Home, stateFile)
+	// Claude writes its state file the first time its screen opens, before
+	// any sign-in (Claude Code 2.1.357), and hat never does. The projects
+	// folder comes with the first session, but hat makes it too, for a Codex
+	// account's notes, so alone it proves nothing.
+	firstRunLeaves := []string{mainStateFile, filepath.Join(l.Home, mainDirName, "projects")}
 	return tool.Tool{
 		ID:      "claude",
 		Name:    "Claude",
@@ -38,8 +43,9 @@ func New(l layout.Layout) tool.Tool {
 			EnvVar:          "CLAUDE_CONFIG_DIR",
 			SignInFile:      credentialsFile,
 			StateFile:       stateFile,
+			ListedBy:        []string{stateFile},
 			MainStateFile:   mainStateFile,
-			FirstRunLeaves:  "projects",
+			FirstRunLeaves:  firstRunLeaves,
 			Markers:         []string{marker, markerBeforeRename},
 			PredecessorLink: "CLAUDE.md",
 		},
@@ -63,9 +69,15 @@ func New(l layout.Layout) tool.Tool {
 			markerBeforeRename: "the hat marker from before hat was renamed",
 			"browser-profile":  "its saved website logins",
 		},
+		TakesAlsoShare:     true,
 		AmbientCredentials: []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"},
 		SignInSteps:        [][]string{{"auth", "login", "--claudeai"}, {"auth", "status"}},
-		Locate:             func() (run.Program, error) { return locate(executable(l.Home)) },
+		Says: tool.Wording{
+			FirstRun: "First run for '%[1]s'. A browser window will open: sign in with the %[1]s account.",
+			Removed:  "its sign-in, connector sign-ins, saved browser logins, and recorded usage",
+			Kept:     "Shared memory, settings, and skills are untouched in %[1]s.",
+		},
+		Locate: func() (run.Program, error) { return locate(executable(l.Home)) },
 		Inherit: func(accountDir string) error {
 			return state.InheritFromMain(mainStateFile, filepath.Join(accountDir, stateFile))
 		},

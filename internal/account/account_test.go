@@ -61,7 +61,7 @@ func homeWithAccounts(t *testing.T) Directory {
 func TestAllOrdersMainThenManagedThenUnmanaged(t *testing.T) {
 	d := homeWithAccounts(t)
 
-	accounts, err := d.All()
+	accounts, _, err := d.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestAllListsOnlyAccountsWhoseUsageIsRecorded(t *testing.T) {
 		}
 	}
 
-	accounts, err := d.All()
+	accounts, _, err := d.All()
 	if err != nil {
 		t.Fatal(err)
 	}

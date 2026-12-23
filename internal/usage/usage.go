@@ -9,10 +9,10 @@
 package usage
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
+	"github.com/yavuz-ozkan/hat/internal/tool"
 )
 
 // Problem codes, stable for anything that reads --json.
@@ -48,6 +48,7 @@ type Problem struct {
 type Row struct {
 	Account string  `json:"account"`
 	Kind    string  `json:"kind"`
+	Tool    tool.ID `json:"tool"`
 	Email   string  `json:"email"`
 	Limits  []Limit `json:"limits"`
 	// AsOf is when the limits were read: when hat asked Anthropic, or when the
@@ -55,6 +56,25 @@ type Row struct {
 	AsOf    *time.Time `json:"asOf"`
 	Source  string     `json:"source"`
 	Problem *Problem   `json:"problem,omitempty"`
+	// Note is said in place of limits for a tool whose limits hat doesn't
+	// read. It isn't a Problem: nothing is wrong.
+	Note string `json:"note,omitempty"`
+
+	// toolName stands where the email would for a tool hat reads no email
+	// from.
+	toolName string
+}
+
+// WithoutLimits is the row for an account of a tool with a LimitsNote: the
+// note, and whether the account is signed in. It only looks at whether the
+// sign-in file is there. It opens no file of the account's and asks nobody,
+// so source is just the kind of check the person asked for.
+func WithoutLimits(acct account.Account, source string) Row {
+	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Tool: acct.Tool.ID, Limits: []Limit{}, Source: source, Note: acct.Tool.LimitsNote, toolName: acct.Tool.Name}
+	if !acct.SignedIn() {
+		row.Problem = &Problem{NotSignedIn, "Not signed in. Run: " + acct.StartHint()}
+	}
+	return row
 }
 
 // LiveOrRecorded is the live row, unless the live check failed and the status
@@ -72,15 +92,12 @@ func LiveOrRecorded(live, recorded Row) Row {
 
 var kindNames = map[account.Kind]string{account.Main: "main", account.Managed: "managed", account.Unmanaged: "unmanaged"}
 
-// signInHint is what a person runs to sign acct in. Inside Claude Code, the
-// command is /login.
+// signInHint is what a person runs to sign acct in. hat signs in an account
+// it made. Any other is started the way StartHint says, and inside Claude
+// Code the command is /login.
 func signInHint(acct account.Account) string {
-	switch acct.Kind {
-	case account.Main:
-		return acct.Tool.Command + ", then /login"
-	case account.Managed:
-		return "hat " + acct.Name
-	default:
-		return fmt.Sprintf("start %s with %s=%s, then /login", acct.Tool.Name, acct.Tool.Home.EnvVar, acct.Dir)
+	if acct.Kind == account.Managed {
+		return acct.StartHint()
 	}
+	return acct.StartHint() + ", then /login"
 }

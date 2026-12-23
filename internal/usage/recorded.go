@@ -130,7 +130,7 @@ const HowToRecord = `No usage recorded for this account yet. Run hat usage witho
 // no longer says anything.
 func Recorded(acct account.Account, usageFile string, now time.Time) Row {
 	doc, _ := state.Read(acct.StateFile())
-	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}, Source: FromRecorded}
+	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Tool: acct.Tool.ID, Email: doc.Email(), Limits: []Limit{}, Source: FromRecorded}
 
 	record, err := Load(usageFile)
 	if errors.Is(err, fs.ErrNotExist) {

@@ -21,15 +21,17 @@ var Colors = Style{Bold: "\x1b[1m", Reset: "\x1b[0m", Green: "\x1b[32m", Yellow:
 func Render(w io.Writer, rows []Row, s Style, now time.Time) {
 	fmt.Fprintln(w)
 	for _, row := range rows {
-		email := terminal.Printable(row.Email)
-		if email == "" {
-			email = "(no account yet)"
-		}
-		fmt.Fprintf(w, "%s%-10s%s %s%s\n", s.Bold, terminal.Printable(row.Account), s.Reset, email, ageText(row.AsOf, now, s))
-		switch {
-		case row.Problem != nil:
+		fmt.Fprintf(w, "%s%-10s%s %s%s\n", s.Bold, terminal.Printable(row.Account), s.Reset, whose(row), ageText(row.AsOf, now, s))
+		if row.Problem != nil {
 			fmt.Fprintf(w, "  %s%s%s\n", s.Yellow, terminal.Printable(row.Problem.Message), s.Reset)
-		case len(row.Limits) == 0:
+		}
+		switch {
+		// Not being signed in is the only problem a row with a note can have.
+		case row.Note != "" && row.Problem == nil:
+			fmt.Fprintf(w, "  Signed in. %s\n", row.Note)
+		case row.Note != "":
+			fmt.Fprintf(w, "  %s\n", row.Note)
+		case row.Problem == nil && len(row.Limits) == 0:
 			fmt.Fprintln(w, "  No current plan limits.")
 		}
 		for _, limit := range row.Limits {
@@ -41,6 +43,18 @@ func Render(w io.Writer, rows []Row, s Style, now time.Time) {
 		}
 		fmt.Fprintln(w)
 	}
+}
+
+// whose is what follows the account's name: the email it's signed in as, or
+// the tool's name where hat reads no email.
+func whose(row Row) string {
+	if row.toolName != "" {
+		return row.toolName
+	}
+	if email := terminal.Printable(row.Email); email != "" {
+		return email
+	}
+	return "(no account yet)"
 }
 
 const LiveFooter = "Unofficial: hat usage asks an undocumented Anthropic endpoint that may change or stop working. hat usage --recorded reads only what Claude Code hands its status line."

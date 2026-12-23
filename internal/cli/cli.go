@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
 	"github.com/yavuz-ozkan/hat/internal/config"
@@ -27,13 +28,13 @@ const (
 	exitBadArgs = 2
 )
 
-const helpText = `hat runs Claude Code as several accounts side by side.
+const helpText = `hat runs Claude Code and Codex as several accounts side by side, with one memory.
 
 Usage:
-  hat <account> [claude arguments]   start Claude as that account; asks before
-                                     creating a new one
-  hat usage [--json]                 every account's plan limits, asked of Anthropic right now
-                                     (unofficial, see below)
+  hat <account> [arguments]          start that account's tool with your arguments;
+                                     asks before creating a new account
+  hat usage [--json]                 every account; plan limits for Claude accounts,
+                                     asked of Anthropic right now (unofficial, see below)
   hat usage --recorded [--json]      the same, from what Claude's status line last saved
   hat statusline [command ...]       record plan limits for "hat usage"; set it as
                                      Claude Code's statusLine command
@@ -42,22 +43,32 @@ Usage:
   hat version                        show the installed version
 
 Examples:
-  hat work
-  hat client-a --resume
+  hat work                           work is a Claude account: starts Claude Code
+  hat side resume --last             side is a Codex account: starts Codex
   hat usage --json
   hat statusline ~/.claude/statusline.sh
   hat statusline sh ~/.claude/statusline.sh   the same on Windows, where a script needs sh
 
-Each account keeps its own sign-in in ~/.claude-<account>. Instructions,
-settings, skills, plugins, memory, and history are shared with the main
-account (~/.claude, started with plain "claude"). Other ~/.claude-* folders
-are shown by "usage" and otherwise left alone.
+An account is one sign-in for one tool. You pick the tool once, when hat creates
+the account. After that its name alone starts it, so "work" can't be both a
+Claude account and a Codex account.
 
-"hat usage" is unofficial: it sends each account's token to an undocumented
-Anthropic endpoint that may change or stop working. When that fails for an
-account, it shows what "hat statusline" recorded instead.
+Claude accounts keep their sign-in in ~/.claude-<account> and share instructions,
+settings, skills, plugins, memory, and history with plain "claude" (~/.claude).
+Codex accounts keep their sign-in and their sessions in ~/.codex-<account> and
+share config.toml, AGENTS.md, skills, rules, agents, and plugins with plain
+"codex" (~/.codex). A Codex session can only be resumed by the account that
+started it. Other ~/.claude-* and ~/.codex-* folders are shown by "usage" and
+otherwise left alone.
+
+Both tools read and add to the same notes for the project you start them in:
+the ones Claude Code keeps under ~/.claude/projects.
+
+"hat usage" is unofficial: it sends each Claude account's token to an
+undocumented Anthropic endpoint that may change or stop working. When that
+fails for an account, it shows what "hat statusline" recorded instead.
 "hat usage --recorded" reads only what "hat statusline" recorded and sends
-nothing anywhere.
+nothing anywhere. Neither reads or sends anything of a Codex account's.
 `
 
 type App struct {
@@ -209,7 +220,7 @@ func (a App) launch(arg string, userArgs []string) int {
 func (a App) launchNamed(name account.Name, userArgs []string) int {
 	switch found := a.Accounts.Lookup(name).(type) {
 	case account.Clash:
-		return a.refuseClash(found)
+		return a.fail(exitBadArgs, "%s", twoAccounts(found))
 	case account.Foreign:
 		return a.leaveAlone(found.Account)
 	case account.Found:
@@ -225,19 +236,22 @@ func (a App) launchNamed(name account.Name, userArgs []string) int {
 }
 
 // createThenStart is what a name no folder has leads to: a new account, once
-// the person says so.
+// the person says which tool it is for.
 func (a App) createThenStart(name account.Name, userArgs []string) int {
-	t := a.toolForNewAccounts()
-	program, err := t.Locate()
-	if err != nil {
-		return a.fail(exitFailed, "%v.", err)
+	if t, isTool := tool.Named(a.Accounts.Tools, name.String()); isTool {
+		return a.fail(exitBadArgs, "%q is a tool, not an account. An account's name alone starts its tool: run hat %s.", t.ID, accountMeant(userArgs))
 	}
 	if !a.CanAsk {
-		return a.fail(exitBadArgs, "there's no account named %s. %s To create it, run hat %s in a terminal, where you can confirm and sign in.", name, a.yourAccounts(), name)
+		return a.fail(exitBadArgs, "there's no account named %s. %s To create it, run hat %s in a terminal, where you can pick %s and sign in.", name, a.yourAccounts(), name, a.eitherTool(func(t tool.Tool) string { return t.Name }))
 	}
-	if !a.confirmNewAccount(name) {
-		say(a.Err, "Nothing was created.")
+	t, picked := a.askWhichTool(name)
+	if !picked {
 		return exitFailed
+	}
+	// Before the folder, so a tool that isn't installed leaves nothing behind.
+	program, err := t.Locate()
+	if err != nil {
+		return a.fail(exitFailed, "%v. Nothing was created.", err)
 	}
 	acct, err := a.Accounts.Create(name, t)
 	if errors.Is(err, account.ErrTaken) {
@@ -249,6 +263,17 @@ func (a App) createThenStart(name account.Name, userArgs []string) int {
 		return a.fail(exitFailed, "%v", err)
 	}
 	return a.start(acct, program, userArgs)
+}
+
+// accountMeant is the account someone who typed a tool's name first was
+// after: the word they typed next, when it could be an account's name.
+func accountMeant(userArgs []string) string {
+	if len(userArgs) > 0 {
+		if name, err := account.ParseName(userArgs[0]); err == nil {
+			return name.String()
+		}
+	}
+	return "and the account's name, like hat work"
 }
 
 func (a App) start(acct account.Account, program run.Program, userArgs []string) int {
@@ -266,11 +291,14 @@ func (a App) start(acct account.Account, program run.Program, userArgs []string)
 	set["AGENT_BROWSER_PROFILE"] = filepath.Join(acct.Dir, "browser-profile")
 	env := run.Env(set, unset...)
 	if !acct.SignedIn() {
-		say(a.Out, "First run for '%s'. A browser window will open: sign in with the %s account.", acct.Name, acct.Name)
+		say(a.Out, acct.Tool.Says.FirstRun, acct.Name)
 		for _, step := range acct.Tool.SignInSteps {
 			if err := program.Attached(env, step); err != nil {
 				return a.fail(exitFailed, "Sign-in didn't finish (%v). Run hat %s again to retry.", err, acct.Name)
 			}
+		}
+		for _, line := range acct.Tool.Says.SignedIn {
+			say(a.Out, line, acct.Name)
 		}
 	}
 
@@ -278,12 +306,12 @@ func (a App) start(acct account.Account, program run.Program, userArgs []string)
 	if err != nil {
 		return a.fail(exitFailed, "couldn't read the current folder: %v", err)
 	}
-	offers := acct.Tool.Handoffs(a.Memory.StoreFor(cwd))
-	handoff, err := tool.Choose(program, offers, userArgs)
+	handoff, err := tool.Choose(program, acct.Tool.Handoffs(a.Memory.StoreFor(cwd)), userArgs)
 	if err != nil {
-		// Nothing fits beside the person's own arguments. The system says
-		// so when hat starts the tool, and hat passes that on.
-		handoff = offers[len(offers)-1]
+		return a.fail(exitBadArgs, "%v, so hat can't start %s with them. Put the long text in a file and name the file in your arguments instead.", err, acct.Tool.Name)
+	}
+	if handoff.Note != "" {
+		say(a.Err, "hat: note: %s", handoff.Note)
 	}
 	code, err := program.Interactive(env, append(handoff.Args, userArgs...))
 	if err != nil {
@@ -293,15 +321,29 @@ func (a App) start(acct account.Account, program run.Program, userArgs []string)
 }
 
 func (a App) leaveAlone(acct account.Account) int {
-	return a.fail(exitBadArgs, "%s wasn't made by hat, so hat leaves it alone. Start it with %s=%s %s.", acct.Dir, acct.Tool.Home.EnvVar, acct.Dir, acct.Tool.Command)
+	return a.fail(exitBadArgs, "%s wasn't made by hat, so hat leaves it alone. Start it with %s.", acct.Dir, acct.StartHint())
 }
 
-// refuseClash is for a name hat made a folder for under two tools, which an
-// older hat run side by side can do. Neither is picked for the person.
-func (a App) refuseClash(clash account.Clash) int {
+// twoAccounts is what to do about a name hat made a folder for under two
+// tools, which an older hat run side by side can do. Neither is picked for
+// the person.
+func twoAccounts(clash account.Clash) string {
 	first, second := clash.Accounts[0], clash.Accounts[1]
-	return a.fail(exitBadArgs, "%s is two accounts: %s in %s and %s in %s. A name can start only one. Rename one folder, for example %s to %s2, then run hat %s and hat %s2.",
-		first.Name, first.Tool.Name, first.Dir, second.Tool.Name, second.Dir, second.Dir, second.Dir, first.Name, first.Name)
+	rename := easiestToRename(clash.Accounts)
+	return fmt.Sprintf("%s is two accounts: %s in %s and %s in %s. A name can start only one. Rename one folder, for example %s to %s2, then run hat %s and hat %s2.",
+		first.Name, first.Tool.Name, first.Dir, second.Tool.Name, second.Dir, rename.Dir, rename.Dir, first.Name, first.Name)
+}
+
+// easiestToRename is the folder to suggest renaming: one whose tool keeps no
+// work only there, when there is one. A tool that does keeps sessions in the
+// folder, and its record of them can hold the folder's old path.
+func easiestToRename(accounts []account.Account) account.Account {
+	for _, acct := range slices.Backward(accounts) {
+		if acct.Tool.OnlyHere == "" {
+			return acct
+		}
+	}
+	return accounts[len(accounts)-1]
 }
 
 func (a App) warnAboutAmbientCredentials(acct account.Account) {
@@ -321,8 +363,11 @@ func unsetForOneRun(variable, name string) string {
 
 func (a App) warnWhenMainHasNoSharedFolders(acct account.Account) {
 	home := acct.Tool.Home
-	if _, err := os.Stat(filepath.Join(home.Main, home.FirstRunLeaves)); errors.Is(err, os.ErrNotExist) {
-		say(a.Err, "hat: warning: run plain %s once first, so the shared folders exist in %s. Otherwise %s keeps its own copies instead of sharing main's.", acct.Tool.Command, home.Main, acct.Name)
+	for _, left := range home.FirstRunLeaves {
+		if _, err := os.Stat(left); errors.Is(err, os.ErrNotExist) {
+			say(a.Err, "hat: warning: run plain %s once first, so the shared folders exist in %s. Otherwise %s keeps its own copies instead of sharing main's.", acct.Tool.Command, home.Main, acct.Name)
+			return
+		}
 	}
 }
 
@@ -372,20 +417,30 @@ func (a App) remove(args []string) int {
 	}
 	switch found := a.Accounts.Lookup(name).(type) {
 	case account.Clash:
-		return a.refuseClash(found)
+		return a.fail(exitBadArgs, "%s", twoAccounts(found))
 	case account.Foreign:
 		return a.fail(exitBadArgs, "%s wasn't made by hat, so hat won't delete it. Delete it yourself if you mean to.", found.Account.Dir)
 	case account.Found:
 		return a.removeAccount(found.Account)
 	default:
 		// account.Free, the one case left: no folder has the name.
-		return a.fail(exitBadArgs, "there's no account named %s (%s doesn't exist). Run hat usage --recorded to see your accounts.", name, a.toolForNewAccounts().Home.AccountDir(name.String()))
+		return a.fail(exitBadArgs, "there's no account named %s (%s doesn't exist). Run hat usage --recorded to see your accounts.", name, a.Accounts.Main().Tool.Home.AccountDir(name.String()))
 	}
 }
 
 func (a App) removeAccount(acct account.Account) int {
 	if err := account.CheckNotLinked(acct); err != nil {
 		return a.fail(exitBadArgs, "%v.", err)
+	}
+	if lost := acct.Tool.OnlyHere; lost != "" {
+		if !a.CanAsk {
+			return a.fail(exitBadArgs, "deleting %s also deletes %s, so hat asks first. Run hat rm %s in a terminal, where you can answer.", acct.Name, lost, acct.Name)
+		}
+		say(a.Err, "Deleting %s also deletes %s.", acct.Name, lost)
+		if !a.answersYes(fmt.Sprintf("Delete %s? [y/N] ", acct.Name)) {
+			say(a.Err, "Nothing was deleted.")
+			return exitFailed
+		}
 	}
 	usageFile := a.usageFile(acct)
 	if err := os.Remove(usageFile); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -394,8 +449,8 @@ func (a App) removeAccount(acct account.Account) int {
 	if err := account.Remove(acct); err != nil {
 		return a.fail(exitFailed, "couldn't delete all of %s: %v. Shared files are untouched. Close any %s window running as %s and run hat rm %s again.", acct.Dir, err, acct.Tool.Name, acct.Name, acct.Name)
 	}
-	say(a.Out, "Removed %s: its sign-in, connector sign-ins, saved browser logins, and recorded usage.", acct.Name)
-	say(a.Out, "Shared memory, settings, and skills are untouched in %s.", acct.Tool.Home.Main)
+	say(a.Out, "Removed %s: %s.", acct.Name, acct.Tool.Says.Removed)
+	say(a.Out, acct.Tool.Says.Kept, acct.Tool.Home.Main, a.Memory.ProjectsDir)
 	return exitOK
 }
 

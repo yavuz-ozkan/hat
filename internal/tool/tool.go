@@ -32,13 +32,28 @@ type Tool struct {
 	Shared     []string
 	PerAccount map[string]string
 
+	// TakesAlsoShare is whether the person's alsoShare list names items in
+	// this tool's main folder. The list is older than hat's second tool, so
+	// it stays the first one's.
+	TakesAlsoShare bool
+
+	// OnlyHere describes work "hat rm" destroys that no other account holds,
+	// so rm asks first. Empty means rm loses only sign-ins.
+	OnlyHere string
+
 	// AmbientCredentials are variables the tool signs in with ahead of the
-	// account's saved sign-in.
+	// account's saved sign-in. Only verified ones are listed.
 	AmbientCredentials []string
 
 	// SignInSteps run in order, attached to the terminal, on a first run. The
 	// last one fails when sign-in didn't take.
 	SignInSteps [][]string
+
+	// LimitsNote is what "hat usage" says in place of plan limits. Empty for
+	// a tool whose limits hat reads.
+	LimitsNote string
+
+	Says Wording
 
 	// Locate finds a program hat can start with no shell in between.
 	Locate func() (run.Program, error)
@@ -52,9 +67,25 @@ type Tool struct {
 	Handoffs func(store memory.Store) []Handoff
 }
 
+// Wording is what hat tells the person about an account of this tool, where
+// the tools differ in more than a name.
+type Wording struct {
+	// FirstRun is said before SignInSteps. %[1]s is the account's name.
+	FirstRun string
+	// SignedIn lines are said once a first sign-in took. %[1]s is the
+	// account's name.
+	SignedIn []string
+	// Removed finishes "Removed work: " with what "hat rm" deleted.
+	Removed string
+	// Kept is said after Removed, about what rm left. %[1]s is the tool's
+	// main folder and %[2]s the folder every tool's memory is under.
+	Kept string
+}
+
 // Handoff is one way to start a session with the project's memory.
 type Handoff struct {
 	Args []string // go in front of the person's own arguments
+	Note string   // told to the person when this offer is the one used
 }
 
 // ErrArgumentsTooLong means not even the smallest offer fits beside the
@@ -84,8 +115,12 @@ func Named(tools []Tool, answer string) (Tool, bool) {
 }
 
 // Shareable is t.Shared plus also, refusing any name in t.PerAccount and any
-// name Windows would read as a different file.
+// name Windows would read as a different file. A tool that doesn't take the
+// alsoShare list shares only t.Shared.
 func (t Tool) Shareable(also []string) ([]string, error) {
+	if !t.TakesAlsoShare {
+		also = nil
+	}
 	seen := map[string]bool{}
 	var items []string
 	for _, name := range t.Shared {

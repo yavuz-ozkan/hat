@@ -12,29 +12,36 @@ import (
 	"github.com/yavuz-ozkan/hat/internal/usage"
 )
 
+// reading is one way "hat usage" gets plan limits: what a row calls it, and
+// the rows it gives for accounts whose limits hat reads.
+type reading struct {
+	source string
+	rows   func([]account.Account) []usage.Row
+}
+
 func (a App) usage(args []string) int {
 	statusLineOwner := a.Accounts.Main().Tool.Name
-	asJSON, live := false, true
+	asJSON, how := false, reading{usage.FromLive, a.liveRows}
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			asJSON = true
 		case "--recorded":
-			live = false
+			how = reading{usage.FromRecorded, a.recordedRows}
 		case "--live":
 			return a.fail(exitBadArgs, "hat usage asks Anthropic right now by default, so --live is gone. Run hat usage, or hat usage --recorded to read only what %s's status line saved.", statusLineOwner)
 		default:
 			return a.fail(exitBadArgs, "usage doesn't take %q. Run hat usage, add --json for machine-readable output, or --recorded to read only what %s's status line saved.", arg, statusLineOwner)
 		}
 	}
-	accounts, err := a.Accounts.All()
+	accounts, clashes, err := a.Accounts.All()
 	if err != nil {
 		return a.fail(exitFailed, "couldn't list accounts in %s: %v", a.Layout.Home, err)
 	}
-	rows := a.recordedRows(accounts)
-	if live {
-		rows = a.liveRows(accounts)
+	for _, clash := range clashes {
+		say(a.Err, "hat: warning: %s", twoAccounts(clash))
 	}
+	rows := rowsFor(accounts, how)
 
 	if asJSON {
 		encoder := json.NewEncoder(a.Out)
@@ -49,10 +56,32 @@ func (a App) usage(args []string) int {
 		style = usage.Colors
 	}
 	usage.Render(a.Out, rows, style, time.Now())
-	if live {
+	if how.source == usage.FromLive {
 		fmt.Fprintf(a.Out, "%s%s%s\n", style.Dim, usage.LiveFooter, style.Reset)
 	}
 	return exitOK
+}
+
+// rowsFor is one row per account, in the order given. An account of a tool
+// with a LimitsNote gets the note: hat reads nothing of its sign-in and asks
+// nobody about it.
+func rowsFor(accounts []account.Account, how reading) []usage.Row {
+	var limitsRead []account.Account
+	for _, acct := range accounts {
+		if acct.Tool.LimitsNote == "" {
+			limitsRead = append(limitsRead, acct)
+		}
+	}
+	measured := how.rows(limitsRead)
+	rows := make([]usage.Row, 0, len(accounts))
+	for _, acct := range accounts {
+		if acct.Tool.LimitsNote != "" {
+			rows = append(rows, usage.WithoutLimits(acct, how.source))
+			continue
+		}
+		rows, measured = append(rows, measured[0]), measured[1:]
+	}
+	return rows
 }
 
 func (a App) recordedRows(accounts []account.Account) []usage.Row {

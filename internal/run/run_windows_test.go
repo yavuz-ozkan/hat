@@ -34,10 +34,10 @@ func TestCanCarryDrawsTheLineWhereWindowsDoes(t *testing.T) {
 	}
 }
 
-func TestCanCarryCountsTheScriptAheadOfTheArguments(t *testing.T) {
+func TestCanCarryLeavesAScriptRoomForItsInterpretersSecondStart(t *testing.T) {
 	program := thisProgram(t)
 
-	if alone, withScript := longestArgument(program), longestArgument(program.Running("tool.js")); withScript != alone-len("tool.js ") {
-		t.Errorf("longest argument is %d with a script and %d without, want the script and its space taken off", withScript, alone)
+	if alone, withScript := longestArgument(program), longestArgument(program.Running("tool.js")); withScript != alone-len("tool.js ")-1024 {
+		t.Errorf("longest argument is %d with a script and %d without, want the script, its space, and 1,024 units for the second start taken off", withScript, alone)
 	}
 }

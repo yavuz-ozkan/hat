@@ -26,12 +26,13 @@ func (p Program) Interactive(env []string, args []string) (int, error) {
 const maxCommandLineUnits = 32767
 
 // fitsACommandLine measures the line the way Go builds it for CreateProcess:
-// each argument escaped, joined by spaces.
-func fitsACommandLine(argv []string) bool {
+// each argument escaped, joined by spaces. margin is how much of the limit to
+// leave unused.
+func fitsACommandLine(argv []string, margin int) bool {
 	escaped := make([]string, len(argv))
 	for i, arg := range argv {
 		escaped[i] = syscall.EscapeArg(arg)
 	}
 	line := strings.Join(escaped, " ")
-	return len(utf16.Encode([]rune(line))) < maxCommandLineUnits
+	return len(utf16.Encode([]rune(line))) < maxCommandLineUnits-margin
 }

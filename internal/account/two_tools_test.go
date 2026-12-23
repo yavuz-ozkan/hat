@@ -19,6 +19,7 @@ func madeUpTool(home string, id tool.ID) tool.Tool {
 			Main:          filepath.Join(home, "."+string(id)),
 			AccountPrefix: filepath.Join(home, "."+string(id)+"-"),
 			StateFile:     "state.json",
+			ListedBy:      []string{"state.json"},
 			Markers:       []string{".hat"},
 		},
 	}
@@ -142,7 +143,7 @@ func TestAllListsEveryToolsAccountsAfterTheFirstToolsMain(t *testing.T) {
 	write(t, mustCreate(t, d, second, "a-side").StateFile())
 	folderHatDidNotMake(t, first, "a-theirs")
 
-	accounts, err := d.All()
+	accounts, _, err := d.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,4 +169,85 @@ func namesIn(t *testing.T, dir string) []string {
 		names = append(names, entry.Name())
 	}
 	return names
+}
+
+// listedAs is each account All lists, as tool:name:kind.
+func listedAs(t *testing.T, d Directory) (listed []string, clashes []Clash) {
+	t.Helper()
+	accounts, clashes, err := d.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[Kind]string{Main: "main", Managed: "made", Unmanaged: "theirs"}
+	for _, acct := range accounts {
+		listed = append(listed, string(acct.Tool.ID)+":"+acct.Name+":"+kinds[acct.Kind])
+	}
+	return listed, clashes
+}
+
+func TestAllListsANameHatMadeUnderTwoToolsTwiceAndReturnsTheClash(t *testing.T) {
+	d, first, second := twoTools(t)
+	write(t, mustCreate(t, d, second, "work").StateFile())
+	write(t, mustCreate(t, d, first, "work").StateFile())
+	write(t, mustCreate(t, d, second, "side").StateFile())
+
+	listed, clashes := listedAs(t, d)
+
+	if want := []string{"first:main:main", "second:side:made", "first:work:made", "second:work:made"}; !reflect.DeepEqual(listed, want) {
+		t.Errorf("accounts = %v, want %v", listed, want)
+	}
+	if len(clashes) != 1 || len(clashes[0].Accounts) != 2 || clashes[0].Accounts[0].Dir != first.Home.AccountDir("work") || clashes[0].Accounts[1].Dir != second.Home.AccountDir("work") {
+		t.Errorf("clashes = %+v, want work under both tools", clashes)
+	}
+}
+
+func TestAllListsAFolderHatDidNotMakeBesideHatsAccountOfTheSameName(t *testing.T) {
+	d, first, second := twoTools(t)
+	folderHatDidNotMake(t, first, "pers")
+	write(t, mustCreate(t, d, second, "pers").StateFile())
+
+	listed, clashes := listedAs(t, d)
+
+	if want := []string{"first:main:main", "second:pers:made", "first:pers:theirs"}; !reflect.DeepEqual(listed, want) || len(clashes) != 0 {
+		t.Errorf("accounts = %v, clashes = %+v, want %v and no clash", listed, clashes, want)
+	}
+}
+
+func TestAllDoesNotLetAFolderNoToolStartedInHideOneOfTheSameName(t *testing.T) {
+	d, first, second := twoTools(t)
+	if err := os.Mkdir(first.Home.AccountDir("alt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	folderHatDidNotMake(t, second, "alt")
+
+	listed, _ := listedAs(t, d)
+
+	if want := []string{"first:main:main", "second:alt:theirs"}; !reflect.DeepEqual(listed, want) {
+		t.Errorf("accounts = %v, want %v", listed, want)
+	}
+}
+
+func TestAllListsAFolderHoldingAnyFileItsToolListsBy(t *testing.T) {
+	home := t.TempDir()
+	listedByMarker := madeUpTool(home, "quiet")
+	listedByMarker.Home.ListedBy = []string{".hat", "started-here"}
+	d := Directory{Tools: []tool.Tool{listedByMarker}}
+	mustCreate(t, d, listedByMarker, "made-by-hat")
+	write(t, filepath.Join(listedByMarker.Home.AccountDir("started"), "started-here"))
+	if err := os.Mkdir(listedByMarker.Home.AccountDir("never-started"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	accounts, _, err := d.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, acct := range accounts {
+		got = append(got, acct.Name)
+	}
+	if want := []string{"main", "made-by-hat", "started"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("accounts = %v, want %v", got, want)
+	}
 }
