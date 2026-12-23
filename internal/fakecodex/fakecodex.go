@@ -1,7 +1,7 @@
 // Package fakecodex stands in for Codex, so tests and a person trying hat
 // out can start "codex" without the real one, a browser, or a sign-in. hat
 // never imports it, so it isn't in the shipped binary. The command in the
-// codex folder builds it as a program named codex.
+// standin folder builds it as a program.
 //
 // It appends one line of JSON per start to the file FAKECODEX_LOG names: its
 // arguments, the variables hat sets for an account, and each -c setting
