@@ -224,6 +224,26 @@ func TestBadArgumentsExplainTheFix(t *testing.T) {
 	}
 }
 
+func TestHelpSaysHowAccountsOfBothToolsStart(t *testing.T) {
+	h := newHarness(t)
+
+	code := h.app.Run([]string{"help"})
+
+	wants := []string{
+		"hat runs Claude Code and Codex as several accounts side by side, with one memory.\n\nUsage:\n  hat <account> [arguments]          start that account's tool with your arguments;\n",
+		"  hat work                           work is a Claude account: starts Claude Code\n  hat side resume --last             side is a Codex account: starts Codex\n",
+		"An account is one sign-in for one tool. You pick the tool once, when hat creates\nthe account.",
+		"A Codex session can only be resumed by the account that\nstarted it.",
+		"the ones Claude Code keeps under ~/.claude/projects.\n",
+		"\"hat usage\" is unofficial",
+	}
+	for _, want := range wants {
+		if code != exitOK || !strings.Contains(h.out.String(), want) {
+			t.Errorf("exit %d, help is missing %q", code, want)
+		}
+	}
+}
+
 func TestCommandNameIsRefusedAsAccountName(t *testing.T) {
 	h := newHarness(t)
 

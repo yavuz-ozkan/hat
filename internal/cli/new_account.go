@@ -57,10 +57,6 @@ func (a App) eitherTool(called func(tool.Tool) string) string {
 	return strings.Join(names, " or ")
 }
 
-func toolName(t tool.Tool) string {
-	return t.Name
-}
-
 // yourAccounts names the accounts "hat <account>" can start and the tool each
 // one starts, so a person who mistyped one sees the right spelling.
 func (a App) yourAccounts() string {

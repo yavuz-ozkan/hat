@@ -127,6 +127,22 @@ func TestCreatingACodexAccountSignsItInThenStartsCodexAsIt(t *testing.T) {
 	}
 }
 
+func TestASignInThatDidNotTakeStartsNoSession(t *testing.T) {
+	h := harnessWithCodex(t)
+
+	run := launch{answer: "codex\n", env: []string{"FAKECODEX=sign-in-abandoned"}}.hat(t, h, "side")
+
+	if want := "hat: Sign-in didn't finish (exit status 1). Run hat side again to retry.\n"; run.code != exitFailed || !strings.HasSuffix(run.stderr, want) {
+		t.Errorf("exit %d, stderr %q, want it to end %q", run.code, run.stderr, want)
+	}
+	if len(run.codexCalls) != 2 || strings.Contains(run.stdout, "side shares settings") {
+		t.Errorf("Codex was started %d times and hat said %q, want the two sign-in steps and no welcome", len(run.codexCalls), run.stdout)
+	}
+	if !h.madeByHat(t, "side") {
+		t.Error("the account is gone, so hat side can't retry the sign-in")
+	}
+}
+
 func TestASecondCodexStartNeitherAsksNorSignsIn(t *testing.T) {
 	h := harnessWithCodex(t)
 	h.signedInCodexAccount(t, "side")

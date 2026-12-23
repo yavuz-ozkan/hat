@@ -235,7 +235,7 @@ func (a App) createThenStart(name account.Name, userArgs []string) int {
 		return a.fail(exitBadArgs, "%q is a tool, not an account. An account's name alone starts its tool: run hat %s.", t.ID, accountMeant(userArgs))
 	}
 	if !a.CanAsk {
-		return a.fail(exitBadArgs, "there's no account named %s. %s To create it, run hat %s in a terminal, where you can pick %s and sign in.", name, a.yourAccounts(), name, a.eitherTool(toolName))
+		return a.fail(exitBadArgs, "there's no account named %s. %s To create it, run hat %s in a terminal, where you can pick %s and sign in.", name, a.yourAccounts(), name, a.eitherTool(func(t tool.Tool) string { return t.Name }))
 	}
 	t, picked := a.askWhichTool(name)
 	if !picked {

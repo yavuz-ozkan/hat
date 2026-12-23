@@ -68,19 +68,19 @@ func TestLoginSignsInAndStatusSaysWhetherItTook(t *testing.T) {
 	environ := []string{"CODEX_HOME=" + home}
 	status := callFrom([]string{"-c", `cli_auth_credentials_store="file"`, "login", "status"}, environ)
 
-	if code := answer(status, io.Discard); code != 1 {
+	if code := answer("", status, io.Discard); code != 1 {
 		t.Errorf("login status before a sign-in exited %d, want 1", code)
 	}
-	if code := answer(callFrom([]string{"login"}, environ), io.Discard); code != 0 {
+	if code := answer("", callFrom([]string{"login"}, environ), io.Discard); code != 0 {
 		t.Errorf("login exited %d", code)
 	}
 	if _, err := os.Stat(filepath.Join(home, "auth.json")); err != nil {
 		t.Errorf("login left no sign-in file: %v", err)
 	}
-	if code := answer(status, io.Discard); code != 0 {
+	if code := answer("", status, io.Discard); code != 0 {
 		t.Errorf("login status after a sign-in exited %d, want 0", code)
 	}
-	if code := answer(callFrom([]string{"resume"}, environ), io.Discard); code != ExitCode {
+	if code := answer("", callFrom([]string{"resume"}, environ), io.Discard); code != ExitCode {
 		t.Errorf("anything else exited %d, want %d", code, ExitCode)
 	}
 }
@@ -100,5 +100,16 @@ func TestReadCallsReturnsEveryStartInOrder(t *testing.T) {
 
 	if err != nil || len(calls) != 2 || calls[0].Args[0] != "login" || calls[1].Args[0] != "resume" {
 		t.Errorf("ReadCalls = %+v, %v", calls, err)
+	}
+}
+
+func TestAnAbandonedSignInLeavesTheAccountSignedOut(t *testing.T) {
+	environ := []string{"CODEX_HOME=" + t.TempDir()}
+
+	if code := answer("sign-in-abandoned", callFrom([]string{"login"}, environ), io.Discard); code != 0 {
+		t.Errorf("login exited %d", code)
+	}
+	if code := answer("sign-in-abandoned", callFrom([]string{"login", "status"}, environ), io.Discard); code != 1 {
+		t.Errorf("login status after an abandoned sign-in exited %d, want 1", code)
 	}
 }

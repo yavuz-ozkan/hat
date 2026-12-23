@@ -238,8 +238,8 @@ func foldersOf(t tool.Tool) ([]Account, error) {
 	return found, nil
 }
 
-// listed is whether the account's tool has started in its folder, and its
-// usage has a record to be shown from.
+// listed is whether the folder holds a file its tool lists accounts by, and
+// its usage has a record to be shown from.
 func (a Account) listed() bool {
 	if _, recorded := a.Tool.Home.UsageRecord(a.Dir); !recorded {
 		return false

@@ -10,6 +10,9 @@
 //
 //	login          writes auth.json in CODEX_HOME, as a sign-in kept in a file does
 //	login status   succeeds when that file is there
+//
+// With FAKECODEX=sign-in-abandoned, login writes nothing, as when the person
+// closes the browser window without signing in.
 package fakecodex
 
 import (
@@ -50,7 +53,7 @@ func Main() {
 		fmt.Fprintf(os.Stderr, "fakecodex: couldn't write the log FAKECODEX_LOG names: %v\n", err)
 		os.Exit(cantLog)
 	}
-	os.Exit(answer(call, os.Stderr))
+	os.Exit(answer(os.Getenv("FAKECODEX"), call, os.Stderr))
 }
 
 func callFrom(args, environ []string) Call {
@@ -91,10 +94,13 @@ func (c Call) command() []string {
 	return command
 }
 
-func answer(call Call, stderr io.Writer) int {
+func answer(mode string, call Call, stderr io.Writer) int {
 	signIn := filepath.Join(call.Env["CODEX_HOME"], "auth.json")
 	switch command := call.command(); {
 	case slices.Equal(command, []string{"login"}):
+		if mode == "sign-in-abandoned" {
+			return 0
+		}
 		if err := os.WriteFile(signIn, []byte("{}"), 0o600); err != nil {
 			fmt.Fprintf(stderr, "fakecodex: %v\n", err)
 			return 1
