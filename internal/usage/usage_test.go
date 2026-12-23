@@ -269,16 +269,19 @@ func TestRenderShowsBarsResetsAndProblems(t *testing.T) {
 func TestSignInHintIsTheCommandForEachKindOfAccount(t *testing.T) {
 	home := t.TempDir()
 	table := claudeCode(home)
-	separate := table.Home.AccountDir("personal")
+	separate := account.Account{Name: "personal", Tool: table, Kind: account.Unmanaged, Dir: table.Home.AccountDir("personal")}
 	hints := map[string]account.Account{
-		"claude, then /login": {Name: "main", Tool: table, Kind: account.Main, Dir: table.Home.Main},
-		"hat work":            {Name: "work", Tool: table, Kind: account.Managed, Dir: table.Home.AccountDir("work")},
-		"start Claude with CLAUDE_CONFIG_DIR=" + separate + ", then /login": {Name: "personal", Tool: table, Kind: account.Unmanaged, Dir: separate},
+		"claude, then /login":                  {Name: "main", Tool: table, Kind: account.Main, Dir: table.Home.Main},
+		"hat work":                             {Name: "work", Tool: table, Kind: account.Managed, Dir: table.Home.AccountDir("work")},
+		separate.StartHint() + ", then /login": separate,
 	}
 	for want, acct := range hints {
 		if got := signInHint(acct); got != want {
 			t.Errorf("signInHint(%s) = %q, want %q", acct.Name, got, want)
 		}
+	}
+	if !strings.Contains(separate.StartHint(), "CLAUDE_CONFIG_DIR=") || !strings.HasSuffix(separate.StartHint(), "claude") {
+		t.Errorf("a folder hat didn't make starts with %q, want the variable and then claude", separate.StartHint())
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
 	"github.com/yavuz-ozkan/hat/internal/config"
@@ -35,13 +36,18 @@ Usage:
   hat usage [--json]                 every account; plan limits for Claude accounts,
                                      asked of Anthropic right now (unofficial, see below)
   hat usage --recorded [--json]      the same, from what Claude's status line last saved
-  hat statusline [command ...]       record plan limits for "hat usage"
+  hat statusline [command ...]       record plan limits for "hat usage"; set it as
+                                     Claude Code's statusLine command
   hat rm <account>                   delete an account hat made
-  hat upgrade | hat version
+  hat upgrade                        install the newest release
+  hat version                        show the installed version
 
 Examples:
   hat work                           work is a Claude account: starts Claude Code
   hat side resume --last             side is a Codex account: starts Codex
+  hat usage --json
+  hat statusline ~/.claude/statusline.sh
+  hat statusline sh ~/.claude/statusline.sh   the same on Windows, where a script needs sh
 
 An account is one sign-in for one tool. You pick the tool once, when hat creates
 the account. After that its name alone starts it, so "work" can't be both a
@@ -52,7 +58,8 @@ settings, skills, plugins, memory, and history with plain "claude" (~/.claude).
 Codex accounts keep their sign-in and their sessions in ~/.codex-<account> and
 share config.toml, AGENTS.md, skills, rules, agents, and plugins with plain
 "codex" (~/.codex). A Codex session can only be resumed by the account that
-started it.
+started it. Other ~/.claude-* and ~/.codex-* folders are shown by "usage" and
+otherwise left alone.
 
 Both tools read and add to the same notes for the project you start them in:
 the ones Claude Code keeps under ~/.claude/projects.
@@ -322,8 +329,21 @@ func (a App) leaveAlone(acct account.Account) int {
 // the person.
 func twoAccounts(clash account.Clash) string {
 	first, second := clash.Accounts[0], clash.Accounts[1]
+	rename := easiestToRename(clash.Accounts)
 	return fmt.Sprintf("%s is two accounts: %s in %s and %s in %s. A name can start only one. Rename one folder, for example %s to %s2, then run hat %s and hat %s2.",
-		first.Name, first.Tool.Name, first.Dir, second.Tool.Name, second.Dir, second.Dir, second.Dir, first.Name, first.Name)
+		first.Name, first.Tool.Name, first.Dir, second.Tool.Name, second.Dir, rename.Dir, rename.Dir, first.Name, first.Name)
+}
+
+// easiestToRename is the folder to suggest renaming: one whose tool keeps no
+// work only there, when there is one. A tool that does keeps sessions in the
+// folder, and its record of them can hold the folder's old path.
+func easiestToRename(accounts []account.Account) account.Account {
+	for _, acct := range slices.Backward(accounts) {
+		if acct.Tool.OnlyHere == "" {
+			return acct
+		}
+	}
+	return accounts[len(accounts)-1]
 }
 
 func (a App) warnAboutAmbientCredentials(acct account.Account) {
@@ -343,8 +363,11 @@ func unsetForOneRun(variable, name string) string {
 
 func (a App) warnWhenMainHasNoSharedFolders(acct account.Account) {
 	home := acct.Tool.Home
-	if _, err := os.Stat(filepath.Join(home.Main, home.FirstRunLeaves)); errors.Is(err, os.ErrNotExist) {
-		say(a.Err, "hat: warning: run plain %s once first, so the shared folders exist in %s. Otherwise %s keeps its own copies instead of sharing main's.", acct.Tool.Command, home.Main, acct.Name)
+	for _, left := range home.FirstRunLeaves {
+		if _, err := os.Stat(left); errors.Is(err, os.ErrNotExist) {
+			say(a.Err, "hat: warning: run plain %s once first, so the shared folders exist in %s. Otherwise %s keeps its own copies instead of sharing main's.", acct.Tool.Command, home.Main, acct.Name)
+			return
+		}
 	}
 }
 

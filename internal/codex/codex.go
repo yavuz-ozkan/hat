@@ -41,7 +41,7 @@ func New(l layout.Layout) tool.Tool {
 			ListedBy: []string{marker, installationID},
 			// Codex unpacks its built-in skills here the first time it starts
 			// (Codex 0.179.0).
-			FirstRunLeaves: "skills",
+			FirstRunLeaves: []string{filepath.Join(l.Home, mainDirName, "skills")},
 			Markers:        []string{marker},
 		},
 		Shared: []string{
@@ -121,8 +121,9 @@ func developerInstructions(text string) []string {
 	return []string{"-c", "developer_instructions=" + tomlString(text)}
 }
 
-// tomlString writes text as a TOML basic string. Not the ”' form: an index
-// containing ”' would end it, and the rest would be read as configuration.
+// tomlString writes text as a TOML basic string. Not TOML's literal string
+// form, which has no escapes: an index holding the quotes that close it
+// would end it, and the rest would be read as configuration.
 // A JSON string is a TOML basic string once DEL is escaped, which JSON
 // allows bare and TOML doesn't. Codex takes a value it can't parse as TOML
 // literally, quotes and all, so one bare DEL would hand it the escaped text.

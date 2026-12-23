@@ -171,37 +171,59 @@ func namesIn(t *testing.T, dir string) []string {
 	return names
 }
 
-func TestAllReturnsANameHatMadeUnderTwoToolsBesideTheList(t *testing.T) {
-	d, first, second := twoTools(t)
-	write(t, mustCreate(t, d, first, "work").StateFile())
-	write(t, mustCreate(t, d, second, "work").StateFile())
-	write(t, mustCreate(t, d, second, "side").StateFile())
-
+// listedAs is each account All lists, as tool:name:kind.
+func listedAs(t *testing.T, d Directory) (listed []string, clashes []Clash) {
+	t.Helper()
 	accounts, clashes, err := d.All()
 	if err != nil {
 		t.Fatal(err)
 	}
+	kinds := map[Kind]string{Main: "main", Managed: "made", Unmanaged: "theirs"}
+	for _, acct := range accounts {
+		listed = append(listed, string(acct.Tool.ID)+":"+acct.Name+":"+kinds[acct.Kind])
+	}
+	return listed, clashes
+}
 
-	if len(accounts) != 2 || accounts[1].Name != "side" {
-		t.Errorf("accounts = %+v, want main and side", accounts)
+func TestAllListsANameHatMadeUnderTwoToolsTwiceAndReturnsTheClash(t *testing.T) {
+	d, first, second := twoTools(t)
+	write(t, mustCreate(t, d, second, "work").StateFile())
+	write(t, mustCreate(t, d, first, "work").StateFile())
+	write(t, mustCreate(t, d, second, "side").StateFile())
+
+	listed, clashes := listedAs(t, d)
+
+	if want := []string{"first:main:main", "second:side:made", "first:work:made", "second:work:made"}; !reflect.DeepEqual(listed, want) {
+		t.Errorf("accounts = %v, want %v", listed, want)
 	}
 	if len(clashes) != 1 || len(clashes[0].Accounts) != 2 || clashes[0].Accounts[0].Dir != first.Home.AccountDir("work") || clashes[0].Accounts[1].Dir != second.Home.AccountDir("work") {
 		t.Errorf("clashes = %+v, want work under both tools", clashes)
 	}
 }
 
-func TestAllListsANameOnceAsTheAccountItStarts(t *testing.T) {
+func TestAllListsAFolderHatDidNotMakeBesideHatsAccountOfTheSameName(t *testing.T) {
 	d, first, second := twoTools(t)
-	folderHatDidNotMake(t, first, "work")
-	write(t, mustCreate(t, d, second, "work").StateFile())
+	folderHatDidNotMake(t, first, "pers")
+	write(t, mustCreate(t, d, second, "pers").StateFile())
 
-	accounts, clashes, err := d.All()
-	if err != nil {
+	listed, clashes := listedAs(t, d)
+
+	if want := []string{"first:main:main", "second:pers:made", "first:pers:theirs"}; !reflect.DeepEqual(listed, want) || len(clashes) != 0 {
+		t.Errorf("accounts = %v, clashes = %+v, want %v and no clash", listed, clashes, want)
+	}
+}
+
+func TestAllDoesNotLetAFolderNoToolStartedInHideOneOfTheSameName(t *testing.T) {
+	d, first, second := twoTools(t)
+	if err := os.Mkdir(first.Home.AccountDir("alt"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	folderHatDidNotMake(t, second, "alt")
 
-	if len(accounts) != 2 || accounts[1].Tool.ID != second.ID || accounts[1].Kind != Managed || len(clashes) != 0 {
-		t.Errorf("accounts = %+v, clashes = %+v, want main and the work hat made", accounts, clashes)
+	listed, _ := listedAs(t, d)
+
+	if want := []string{"first:main:main", "second:alt:theirs"}; !reflect.DeepEqual(listed, want) {
+		t.Errorf("accounts = %v, want %v", listed, want)
 	}
 }
 

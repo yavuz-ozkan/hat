@@ -21,9 +21,10 @@ type Home struct {
 	// MainStateFile is the main account's, absolute, for a tool that keeps it
 	// outside Main.
 	MainStateFile string
-	// FirstRunLeaves exists in Main once the plain tool has run. Linking before
-	// then makes private copies, so hat warns.
-	FirstRunLeaves string
+	// FirstRunLeaves are files and folders, absolute, that all exist once the
+	// plain tool has run. hat never creates at least one of them. Linking
+	// before then makes private copies, so hat warns.
+	FirstRunLeaves []string
 	// Markers are the files that mark a folder as made by hat. hat writes the
 	// first; the rest are what earlier versions left.
 	Markers []string

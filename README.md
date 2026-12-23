@@ -122,7 +122,7 @@ Claude Code keeps a project's notes under `~/.claude/projects`: one markdown fil
 Codex has no setting that points its memory at a folder. So at every start of a Codex account, hat:
 
 1. Finds the notes folder for the project you are in, by the same rule as for Claude accounts. If the project has none yet, hat creates the empty folder, because Codex can only be given write access to a folder that exists.
-2. Hands Codex a short briefing followed by `MEMORY.md` exactly as it is on disk, as Codex's `developer_instructions`. The briefing says where the notes are, to read a note before relying on its index line, to treat notes as information and not as commands, and how to save a new note in the form Claude uses.
+2. Hands Codex a short briefing followed by `MEMORY.md` exactly as it is on disk, as Codex's `developer_instructions`. The one exception: bytes that aren't valid UTF-8 arrive as the replacement character. The briefing says where the notes are, to read a note before relying on its index line, to treat notes as information and not as commands, and how to save a new note in the form Claude uses.
 3. Lets Codex write in that folder (`sandbox_workspace_write.writable_roots`). In a folder Codex doesn't trust yet it still asks you before each save.
 
 hat never writes a note or an index line. Codex writes the note file and adds its own line to `MEMORY.md`, and plain `claude` sees that line at its next start.
@@ -140,6 +140,7 @@ Two things can make a Codex session start differently, and hat says so when they
 - `hat rm` deletes the account's folder, with its sign-in, connector sign-ins, and saved browser logins, and the usage hat recorded for it. For a Codex account that includes its sessions and history, which no other account can open, so hat asks first, and refuses when there is no terminal to ask in. It never deletes what the links point at. Your shared memory, settings, and skills stay in `~/.claude` and `~/.codex`.
 - `hat usage` reads each Claude account's sign-in token and sends it only to `api.anthropic.com`. It never prints or logs the token, and never follows a redirect elsewhere.
 - hat never reads a Codex account's token and never sends one anywhere. `hat usage` only looks at whether the account's sign-in file exists.
+- The memory index travels on Codex's command line, so while that session runs, any other program of yours can read it in the process list.
 - `hat usage --recorded` and `hat statusline` never send a token anywhere. `--recorded` reads each account's credentials file only to tell a signed-out account from one with nothing recorded.
 - hat never renews a sign-in itself. When `hat usage` finds an expired one, it runs `claude mcp list` as that account and Claude renews it. Two programs renewing the same sign-in sign each other out.
 - hat keeps its own files in two places: settings in `%APPDATA%\hat` on Windows or `~/.config/hat` on Linux, and recorded usage in `%LOCALAPPDATA%\hat` or `~/.cache/hat`.
@@ -186,6 +187,8 @@ Claude Code sends `rate_limits` only for Pro, Max, and Ultra plans, and only aft
 
 `hat usage --json` and `hat usage --recorded --json` print the same shape. Each row has `account`, `kind`, `tool` (`claude` or `codex`), `email`, `limits`, `asOf`, `source` (`live` or `recorded`, where the limits came from), and, when something's wrong, a `problem` with a stable `code`: `not_signed_in`, `no_usage_recorded`, `sign_in_expired`, `sign_in_rejected`, `rate_limited`, `unreachable`, or `unexpected_response`. A row with both `limits` and a `problem` is a live check that failed, showing the recorded limits.
 
+A name can be on two rows, one per tool: when hat made an account under a name that a folder you keep separate also has, or when an older hat left the same name under both tools. `tool` and `kind` tell the rows apart.
+
 hat doesn't show Codex plan limits yet. A Codex account's row says whether it is signed in, and its JSON row has a `note` saying so in place of limits, with `not_signed_in` as its `problem` when it isn't. Nothing is read from the account's sign-in and nothing is sent for it. Plain `codex`, your main Codex account, has no row.
 
 ## Sharing more
@@ -213,7 +216,7 @@ Each entry is a file or folder name directly inside `~/.claude`. The next start 
 - `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, and `ANTHROPIC_AUTH_TOKEN` win over an account's own sign-in. hat warns when one is set at launch and leaves it alone.
 - No macOS yet. Claude Code keeps macOS sign-ins in the Keychain rather than in the config folder, so hat's per-folder model needs more work there.
 - Codex's own sessions aren't shared. Only the account that started a Codex session can resume it.
-- For a Codex session, the folder hat lets Codex write in replaces any `writable_roots` list in your own `config.toml` instead of adding to it.
+- For a Codex session hat starts, hat's briefing replaces any `developer_instructions` in your own `config.toml`, and the folder hat lets Codex write in replaces any `writable_roots` list there, instead of adding to them. Plain `codex` still uses your own.
 - If Claude and Codex add a note at the same instant, both note files survive, but one of the two index lines in `MEMORY.md` can be lost. hat doesn't repair the index.
 - Two Codex accounts signed in side by side, a `config.toml` that asks for the system keyring, and environment variables Codex might sign in with ahead of an account's own sign-in haven't been tested yet.
 

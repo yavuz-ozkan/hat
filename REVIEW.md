@@ -9,7 +9,7 @@
 - On Windows, hat never runs Claude through a `.cmd` or `.bat` (`run.Direct`): `cmd.exe` would act on characters in the arguments hat passes.
 - hat never runs Codex through a `.cmd` or `.bat` either. For npm's `codex.cmd` it starts `node` with the package's `codex.js` itself (`codex.locate`), and everything it hands Codex, the memory index included, travels as one TOML basic string per setting (`codex.tomlString`), so nothing in a note can end the string early.
 - Account names are unique across Claude and Codex, and the name alone starts the tool: no prefix, no flag. The tool is picked once, at the create question, and only a tool's ID creates an account (`cli.App.askWhichTool`). A name hat made a folder for under both tools starts neither (`account.Clash`).
-- Codex gets the same memory index Claude sees, byte for byte, not a filtered one (`memory.Briefing.WithIndex`). hat doesn't parse, rank, or repair it.
+- Codex gets the same memory index Claude sees, byte for byte, not a filtered one (`memory.Briefing.WithIndex`). Bytes that aren't valid UTF-8 are the one exception: they arrive as the replacement character (`codex.tomlString`). hat doesn't parse, rank, or repair it.
 - A Codex account's sign-in stays in its own folder: every start of Codex, sign-in steps included, carries `-c cli_auth_credentials_store="file"` (`codex.signInStore`).
 - hat reads no Codex token and sends none. `hat usage` only checks whether a Codex account's sign-in file exists (`usage.WithoutLimits`).
 - `hat rm` asks before deleting a Codex account, because its sessions exist nowhere else, and refuses when there is no terminal to ask in (`tool.Tool.OnlyHere`).

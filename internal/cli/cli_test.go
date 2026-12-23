@@ -231,7 +231,10 @@ func TestHelpSaysHowAccountsOfBothToolsStart(t *testing.T) {
 
 	wants := []string{
 		"hat runs Claude Code and Codex as several accounts side by side, with one memory.\n\nUsage:\n  hat <account> [arguments]          start that account's tool with your arguments;\n",
-		"  hat work                           work is a Claude account: starts Claude Code\n  hat side resume --last             side is a Codex account: starts Codex\n",
+		"  hat work                           work is a Claude account: starts Claude Code\n  hat side resume --last             side is a Codex account: starts Codex\n  hat usage --json\n  hat statusline ~/.claude/statusline.sh\n  hat statusline sh ~/.claude/statusline.sh   the same on Windows, where a script needs sh\n",
+		"  hat statusline [command ...]       record plan limits for \"hat usage\"; set it as\n                                     Claude Code's statusLine command\n",
+		"  hat upgrade                        install the newest release\n  hat version                        show the installed version\n",
+		"Other ~/.claude-* and ~/.codex-* folders are shown by \"usage\" and\notherwise left alone.\n",
 		"An account is one sign-in for one tool. You pick the tool once, when hat creates\nthe account.",
 		"A Codex session can only be resumed by the account that\nstarted it.",
 		"the ones Claude Code keeps under ~/.claude/projects.\n",

@@ -112,36 +112,26 @@ func (d Directory) Main() Account {
 // Lookup ranks what it finds under every tool's prefix: a folder hat made
 // beats one it didn't, so accounts that start today keep starting.
 func (d Directory) Lookup(name Name) Lookup {
-	var holders folders
+	var made, foreign []Account
 	for _, t := range d.Tools {
 		dir := t.Home.AccountDir(name.text)
 		if _, err := os.Stat(dir); os.IsNotExist(err) {
 			continue
 		}
-		holders.add(Account{Name: name.text, Tool: t, Kind: kindOf(t.Home, dir), Dir: dir})
+		acct := Account{Name: name.text, Tool: t, Kind: kindOf(t.Home, dir), Dir: dir}
+		if acct.Kind == Managed {
+			made = append(made, acct)
+		} else {
+			foreign = append(foreign, acct)
+		}
 	}
-	return holders.lookup()
-}
-
-// folders are the folders one name has, across tools, in tool order.
-type folders struct{ made, foreign []Account }
-
-func (f *folders) add(acct Account) {
-	if acct.Kind == Managed {
-		f.made = append(f.made, acct)
-	} else {
-		f.foreign = append(f.foreign, acct)
-	}
-}
-
-func (f folders) lookup() Lookup {
 	switch {
-	case len(f.made) == 1:
-		return Found{Account: f.made[0]}
-	case len(f.made) > 1:
-		return Clash{Accounts: f.made}
-	case len(f.foreign) > 0:
-		return Foreign{Account: f.foreign[0]}
+	case len(made) == 1:
+		return Found{Account: made[0]}
+	case len(made) > 1:
+		return Clash{Accounts: made}
+	case len(foreign) > 0:
+		return Foreign{Account: foreign[0]}
 	default:
 		return Free{}
 	}
@@ -179,40 +169,37 @@ func (d Directory) Create(name Name, t tool.Tool) (Account, error) {
 	return acct, nil
 }
 
-// All is the first tool's main account, then every account a name would
-// start or be refused as, sorted by kind and then name, so no name is listed
-// twice. A name hat made a folder for under two tools comes back as a Clash
-// beside the list, since it is neither tool's account until one is renamed.
+// All is the first tool's main account, then every folder under a tool's
+// prefix that the tool lists, sorted by kind, then name, then tool order.
+// None is hidden, so a name can be listed once per tool. A name hat made a
+// folder for under two tools also comes back as a Clash beside the list,
+// since it starts neither until one is renamed.
 func (d Directory) All() ([]Account, []Clash, error) {
-	byName := map[string]*folders{}
+	var accounts []Account
+	madeByHat := map[string][]Account{}
 	for _, t := range d.Tools {
 		found, err := foldersOf(t)
 		if err != nil {
 			return nil, nil, err
 		}
 		for _, acct := range found {
-			if byName[acct.Name] == nil {
-				byName[acct.Name] = &folders{}
+			if acct.Kind == Managed {
+				madeByHat[acct.Name] = append(madeByHat[acct.Name], acct)
 			}
-			byName[acct.Name].add(acct)
+			if acct.listed() {
+				accounts = append(accounts, acct)
+			}
 		}
 	}
-	var accounts []Account
-	var clashes []Clash
-	for _, holders := range byName {
-		switch found := holders.lookup().(type) {
-		case Found:
-			accounts = append(accounts, found.Account)
-		case Foreign:
-			accounts = append(accounts, found.Account)
-		case Clash:
-			clashes = append(clashes, found)
-		}
-	}
-	accounts = slices.DeleteFunc(accounts, func(acct Account) bool { return !acct.listed() })
-	slices.SortFunc(accounts, func(a, b Account) int {
+	slices.SortStableFunc(accounts, func(a, b Account) int {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
 	})
+	var clashes []Clash
+	for _, holders := range madeByHat {
+		if len(holders) > 1 {
+			clashes = append(clashes, Clash{Accounts: holders})
+		}
+	}
 	slices.SortFunc(clashes, func(a, b Clash) int {
 		return cmp.Compare(a.Accounts[0].Name, b.Accounts[0].Name)
 	})

@@ -17,7 +17,8 @@ const indexFile = "MEMORY.md"
 // Briefing is what a guest tool is told about the store: a tool with no
 // memory setting of its own, which reads and writes the notes as plain files.
 // Index is MEMORY.md byte for byte: hat doesn't parse it, so it can't drop or
-// reorder a line.
+// reorder a line. The guest is handed it as text, so bytes that aren't valid
+// UTF-8 reach it as the replacement character.
 type Briefing struct {
 	Dir   string
 	Index string

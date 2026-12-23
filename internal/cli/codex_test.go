@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,7 +38,9 @@ func harnessWithCodex(t *testing.T) harness {
 	return h
 }
 
-// signedInCodexAccount is a Codex account as its first run leaves it.
+// signedInCodexAccount is a Codex account as its first run leaves it. Its
+// sign-in file is written the way Claude writes one, so code that treated it
+// as a Claude account would find a token to send or to report on.
 func (h harness) signedInCodexAccount(t *testing.T, name string) account.Account {
 	t.Helper()
 	acct, err := h.app.Accounts.Create(mustName(t, name), h.codex)
@@ -47,7 +50,7 @@ func (h harness) signedInCodexAccount(t *testing.T, name string) account.Account
 	if err := h.app.prepare(acct); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, acct.SignInFile(), `{"tokens":{"access_token":"made-up-codex-token"}}`)
+	mustWrite(t, acct.SignInFile(), signedIn("made-up-codex-token"))
 	return acct
 }
 
@@ -382,7 +385,8 @@ func TestANameWithAClaudeAndACodexAccountStartsNeither(t *testing.T) {
 
 	code := h.app.Run([]string{"work"})
 
-	want := "hat: work is two accounts: Claude in " + work.Dir + " and Codex in " + side.Dir + ". A name can start only one. Rename one folder, for example " + side.Dir + " to " + side.Dir + "2, then run hat work and hat work2.\n"
+	// The example is the Claude folder: Codex keeps sessions in its own.
+	want := "hat: work is two accounts: Claude in " + work.Dir + " and Codex in " + side.Dir + ". A name can start only one. Rename one folder, for example " + work.Dir + " to " + work.Dir + "2, then run hat work and hat work2.\n"
 	if code != exitBadArgs || h.err.String() != want {
 		t.Errorf("exit %d, printed %q, want %q", code, h.err, want)
 	}
@@ -396,6 +400,27 @@ func TestCodexSaysToRunPlainCodexOnceWhenItsMainFolderIsFresh(t *testing.T) {
 
 	if want := "hat: warning: run plain codex once first, so the shared folders exist in " + h.codex.Home.Main + ". Otherwise side keeps its own copies instead of sharing main's.\n"; !strings.HasSuffix(run.stderr, want) || run.code != fakecodex.ExitCode {
 		t.Errorf("exit %d, stderr %q, want it to end %q", run.code, run.stderr, want)
+	}
+}
+
+func TestACodexStartDoesNotHideThatPlainClaudeHasNeverRun(t *testing.T) {
+	h := newHarness(t)
+	installStandInClaude(t, h)
+	installStandInCodex(t, h)
+	if err := errors.Join(os.RemoveAll(h.claude.Home.Main), os.Remove(h.claude.Home.MainStateFile)); err != nil {
+		t.Fatal(err)
+	}
+	warning := "hat: warning: run plain claude once first, so the shared folders exist in " + h.claude.Home.Main + ". Otherwise work keeps its own copies instead of sharing main's.\n"
+
+	before := launchHat(t, h, nil, "work")
+	launch{answer: "codex\n"}.hat(t, h, "side")
+	after := launchHat(t, h, nil, "work")
+
+	if _, err := os.Stat(filepath.Join(h.claude.Home.Main, "projects")); err != nil {
+		t.Fatalf("the Codex start left no notes folder under Claude's projects, so this proves nothing: %v", err)
+	}
+	if !strings.Contains(before.stderr, warning) || !strings.Contains(after.stderr, warning) {
+		t.Errorf("before the Codex start hat said %q and after it %q, want the warning both times", before.stderr, after.stderr)
 	}
 }
 

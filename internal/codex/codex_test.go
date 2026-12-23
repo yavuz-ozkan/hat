@@ -119,3 +119,12 @@ func TestTomlStringHoldsAnyTextInOneBasicString(t *testing.T) {
 		}
 	}
 }
+
+func TestTomlStringTurnsBytesThatAreNotTextIntoTheReplacementCharacter(t *testing.T) {
+	encoded := tomlString("caf\xe9 in Latin-1")
+
+	var decoded string
+	if err := json.Unmarshal([]byte(encoded), &decoded); err != nil || decoded != "caf\ufffd in Latin-1" {
+		t.Errorf("tomlString = %s, which reads back as %q (%v)", encoded, decoded, err)
+	}
+}

@@ -27,6 +27,11 @@ func New(l layout.Layout) tool.Tool {
 	// The main account's state file sits beside its folder, not inside it,
 	// because the main account runs with CLAUDE_CONFIG_DIR unset.
 	mainStateFile := filepath.Join(l.Home, stateFile)
+	// Claude writes its state file the first time its screen opens, before
+	// any sign-in (Claude Code 2.1.357), and hat never does. The projects
+	// folder comes with the first session, but hat makes it too, for a Codex
+	// account's notes, so alone it proves nothing.
+	firstRunLeaves := []string{mainStateFile, filepath.Join(l.Home, mainDirName, "projects")}
 	return tool.Tool{
 		ID:      "claude",
 		Name:    "Claude",
@@ -40,7 +45,7 @@ func New(l layout.Layout) tool.Tool {
 			StateFile:       stateFile,
 			ListedBy:        []string{stateFile},
 			MainStateFile:   mainStateFile,
-			FirstRunLeaves:  "projects",
+			FirstRunLeaves:  firstRunLeaves,
 			Markers:         []string{marker, markerBeforeRename},
 			PredecessorLink: "CLAUDE.md",
 		},

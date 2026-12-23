@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,9 @@ func TestOpenForGuestCreatesAnEmptyFolderForAProjectWithNoNotes(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Errorf("the notes folder holds %v (%v), want it there and empty", entries, err)
+	}
+	if info, err := os.Stat(dir); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Errorf("the notes folder is %v (%v), want it readable only by its owner", info.Mode(), err)
 	}
 	if !strings.HasSuffix(briefing.WithIndex(), "\n## MEMORY.md as this session started\nThere are no notes yet.") {
 		t.Errorf("WithIndex ends %q", briefing.WithIndex())
