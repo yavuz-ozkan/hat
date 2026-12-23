@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
-	"github.com/yavuz-ozkan/hat/internal/claude"
+	"github.com/yavuz-ozkan/hat/internal/run"
 	"github.com/yavuz-ozkan/hat/internal/terminal"
 	"github.com/yavuz-ozkan/hat/internal/usage"
 )
 
 func (a App) usage(args []string) int {
+	statusLineOwner := a.Accounts.Main().Tool.Name
 	asJSON, live := false, true
 	for _, arg := range args {
 		switch arg {
@@ -21,12 +22,12 @@ func (a App) usage(args []string) int {
 		case "--recorded":
 			live = false
 		case "--live":
-			return a.fail(exitBadArgs, "hat usage asks Anthropic right now by default, so --live is gone. Run hat usage, or hat usage --recorded to read only what Claude's status line saved.")
+			return a.fail(exitBadArgs, "hat usage asks Anthropic right now by default, so --live is gone. Run hat usage, or hat usage --recorded to read only what %s's status line saved.", statusLineOwner)
 		default:
-			return a.fail(exitBadArgs, "usage doesn't take %q. Run hat usage, add --json for machine-readable output, or --recorded to read only what Claude's status line saved.", arg)
+			return a.fail(exitBadArgs, "usage doesn't take %q. Run hat usage, add --json for machine-readable output, or --recorded to read only what %s's status line saved.", arg, statusLineOwner)
 		}
 	}
-	accounts, err := account.All(a.Layout)
+	accounts, err := a.Accounts.All()
 	if err != nil {
 		return a.fail(exitFailed, "couldn't list accounts in %s: %v", a.Layout.Home, err)
 	}
@@ -63,8 +64,7 @@ func (a App) recordedRows(accounts []account.Account) []usage.Row {
 }
 
 func (a App) recordedRow(acct account.Account) usage.Row {
-	path, _ := a.Layout.UsageFile(acct.ConfigDir)
-	return usage.Recorded(acct, path, time.Now())
+	return usage.Recorded(acct, a.usageFile(acct), time.Now())
 }
 
 // liveRows asks Anthropic for every account at the same time, so a network
@@ -90,12 +90,12 @@ func (a App) liveRows(accounts []account.Account) []usage.Row {
 }
 
 func (a App) renew(acct account.Account) {
-	runner, err := a.runner()
+	program, err := acct.Tool.Locate()
 	if err != nil {
 		say(a.Err, "hat: warning: couldn't renew %s's expired sign-in: %v", acct.Name, err)
 		return
 	}
-	say(a.Err, "Renewing %s's expired sign-in through Claude...", acct.Name)
+	say(a.Err, "Renewing %s's expired sign-in through %s...", acct.Name, acct.Tool.Name)
 	set, unset := acct.Environment()
-	runner.RenewSignIn(claude.Env(set, unset...), acct.ConfigDir)
+	a.RenewSignIn(program, run.Env(set, unset...), acct.Dir)
 }

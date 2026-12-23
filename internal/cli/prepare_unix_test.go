@@ -11,28 +11,28 @@ import (
 
 func TestPrepareMakesTheAccountFolderPrivate(t *testing.T) {
 	h := newHarness(t)
-	acct := account.Named(h.layout, "work")
+	acct := h.created(t, "work")
 
 	if err := h.app.prepare(acct); err != nil {
 		t.Fatal(err)
 	}
 
-	info, err := os.Stat(acct.ConfigDir)
+	info, err := os.Stat(acct.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if perm := info.Mode().Perm(); perm != 0o700 {
-		t.Errorf("%s has mode %o, want 700", acct.ConfigDir, perm)
+		t.Errorf("%s has mode %o, want 700", acct.Dir, perm)
 	}
 }
 
 func TestPrepareMakesAnExistingAccountFolderPrivate(t *testing.T) {
 	h := newHarness(t)
-	acct := account.Named(h.layout, "work")
-	if err := os.MkdirAll(acct.ConfigDir, 0o755); err != nil {
+	acct := account.Account{Name: "work", Tool: h.claude, Kind: account.Managed, Dir: h.claude.Home.AccountDir("work")}
+	if err := os.MkdirAll(acct.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := account.MarkManaged(acct.ConfigDir); err != nil {
+	if err := account.MarkManaged(acct); err != nil {
 		t.Fatal(err)
 	}
 
@@ -40,7 +40,7 @@ func TestPrepareMakesAnExistingAccountFolderPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	info, err := os.Stat(acct.ConfigDir)
+	info, err := os.Stat(acct.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}

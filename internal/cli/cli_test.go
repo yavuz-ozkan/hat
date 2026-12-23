@@ -11,22 +11,59 @@ import (
 	"github.com/yavuz-ozkan/hat/internal/account"
 	"github.com/yavuz-ozkan/hat/internal/layout"
 	"github.com/yavuz-ozkan/hat/internal/share"
+	"github.com/yavuz-ozkan/hat/internal/tool"
 )
 
 type harness struct {
 	app      App
 	out, err *bytes.Buffer
 	layout   layout.Layout
+	claude   tool.Tool
 }
 
 func newHarness(t *testing.T) harness {
 	t.Helper()
 	l := testLayout(t.TempDir())
-	mustWrite(t, filepath.Join(l.MainDir, "projects", "repo", "memory", "MEMORY.md"), "shared memory")
-	mustWrite(t, filepath.Join(l.MainDir, "CLAUDE.md"), "shared instructions")
-	mustWrite(t, l.MainStateFile, `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"}}}`)
+	app := testApp(l)
+	claude := app.Accounts.Tools[0]
+	mustWrite(t, filepath.Join(claude.Home.Main, "projects", "repo", "memory", "MEMORY.md"), "shared memory")
+	mustWrite(t, filepath.Join(claude.Home.Main, "CLAUDE.md"), "shared instructions")
+	mustWrite(t, claude.Home.MainStateFile, `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"}}}`)
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
-	return harness{app: App{Layout: l, Out: out, Err: errOut, Version: "test", LiveUsage: nothingMayBeSent(t)}, out: out, err: errOut, layout: l}
+	app.Out, app.Err, app.Version, app.LiveUsage = out, errOut, "test", nothingMayBeSent(t)
+	return harness{app: app, out: out, err: errOut, layout: l, claude: claude}
+}
+
+func mustName(t *testing.T, text string) account.Name {
+	t.Helper()
+	name, err := account.ParseName(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+// created is a new account's folder, as a yes at the create question leaves
+// it.
+func (h harness) created(t *testing.T, name string) account.Account {
+	t.Helper()
+	acct, err := h.app.Accounts.Create(mustName(t, name), h.claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return acct
+}
+
+func (h harness) madeByHat(t *testing.T, name string) bool {
+	t.Helper()
+	_, found := h.app.Accounts.Lookup(mustName(t, name)).(account.Found)
+	return found
+}
+
+func (h harness) exists(t *testing.T, name string) bool {
+	t.Helper()
+	_, free := h.app.Accounts.Lookup(mustName(t, name)).(account.Free)
+	return !free
 }
 
 func mustWrite(t *testing.T, path, content string) {
@@ -41,55 +78,55 @@ func mustWrite(t *testing.T, path, content string) {
 
 func TestPrepareBuildsAManagedAccount(t *testing.T) {
 	h := newHarness(t)
-	acct := account.Named(h.layout, "work")
+	acct := h.created(t, "work")
 
 	if err := h.app.prepare(acct); err != nil {
 		t.Fatal(err)
 	}
 
-	if !share.IsLinkTo(filepath.Join(acct.ConfigDir, "projects"), filepath.Join(h.layout.MainDir, "projects")) {
+	if !share.IsLinkTo(filepath.Join(acct.Dir, "projects"), filepath.Join(h.claude.Home.Main, "projects")) {
 		t.Error("projects isn't linked to main")
 	}
-	if data, _ := os.ReadFile(acct.StateFile); !strings.Contains(string(data), "mcp.linear.app") {
+	if data, _ := os.ReadFile(acct.StateFile()); !strings.Contains(string(data), "mcp.linear.app") {
 		t.Errorf("connectors not copied: %s", data)
 	}
-	if account.Named(h.layout, "work").Kind != account.Managed {
+	if !h.madeByHat(t, "work") {
 		t.Error("folder isn't marked managed")
 	}
 }
 
 func TestPrepareLinksAlsoShareItems(t *testing.T) {
 	h := newHarness(t)
-	mustWrite(t, filepath.Join(h.layout.MainDir, "my-skill-data", "board.json"), "{}")
+	mustWrite(t, filepath.Join(h.claude.Home.Main, "my-skill-data", "board.json"), "{}")
 	mustWrite(t, h.layout.ConfigFile, `{"alsoShare":["my-skill-data"]}`)
-	acct := account.Named(h.layout, "work")
+	acct := h.created(t, "work")
 
 	if err := h.app.prepare(acct); err != nil {
 		t.Fatal(err)
 	}
 
-	if !share.IsLinkTo(filepath.Join(acct.ConfigDir, "my-skill-data"), filepath.Join(h.layout.MainDir, "my-skill-data")) {
+	if !share.IsLinkTo(filepath.Join(acct.Dir, "my-skill-data"), filepath.Join(h.claude.Home.Main, "my-skill-data")) {
 		t.Error("alsoShare item isn't linked")
 	}
 }
 
 func TestRemoveDeletesAccountAndKeepsSharedMemory(t *testing.T) {
 	h := newHarness(t)
-	acct := account.Named(h.layout, "work")
+	acct := h.created(t, "work")
 	if err := h.app.prepare(acct); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, acct.CredentialsFile, "{}")
+	mustWrite(t, acct.SignInFile(), "{}")
 
 	code := h.app.Run([]string{"rm", "work"})
 
 	if code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
-	if _, err := os.Stat(acct.ConfigDir); !os.IsNotExist(err) {
+	if _, err := os.Stat(acct.Dir); !os.IsNotExist(err) {
 		t.Error("account folder still exists")
 	}
-	data, err := os.ReadFile(filepath.Join(h.layout.MainDir, "projects", "repo", "memory", "MEMORY.md"))
+	data, err := os.ReadFile(filepath.Join(h.claude.Home.Main, "projects", "repo", "memory", "MEMORY.md"))
 	if err != nil || string(data) != "shared memory" {
 		t.Errorf("shared memory damaged: %q %v", data, err)
 	}
@@ -97,13 +134,13 @@ func TestRemoveDeletesAccountAndKeepsSharedMemory(t *testing.T) {
 
 func TestRemoveDeletesTheAccountsRecordedUsage(t *testing.T) {
 	h := newHarness(t)
-	work := account.Named(h.layout, "work")
+	work := h.created(t, "work")
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CLAUDE_CONFIG_DIR", work.ConfigDir)
+	t.Setenv("CLAUDE_CONFIG_DIR", work.Dir)
 	h.runStatusLine(t, statusLineInput)
-	recorded, _ := h.layout.UsageFile(work.ConfigDir)
+	recorded := h.app.usageFile(work)
 	if _, err := os.Stat(recorded); err != nil {
 		t.Fatalf("nothing recorded to remove: %v", err)
 	}
@@ -117,19 +154,19 @@ func TestRemoveDeletesTheAccountsRecordedUsage(t *testing.T) {
 
 func TestRemoveThatCantFinishCanBeRunAgain(t *testing.T) {
 	h := newHarness(t)
-	work := account.Named(h.layout, "work")
+	work := h.created(t, "work")
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, work.CredentialsFile, "{}")
-	release := makeUndeletable(t, filepath.Join(work.ConfigDir, "session-env"))
+	mustWrite(t, work.SignInFile(), "{}")
+	release := makeUndeletable(t, filepath.Join(work.Dir, "session-env"))
 
 	code := h.app.Run([]string{"rm", "work"})
 
 	if code != exitFailed || !strings.Contains(h.err.String(), "run hat rm work again") {
 		t.Fatalf("exit %d, stderr %q", code, h.err)
 	}
-	if account.Named(h.layout, "work").Kind != account.Managed {
+	if !h.madeByHat(t, "work") {
 		t.Fatal("the half-deleted folder no longer counts as hat's, so rm can't be retried")
 	}
 	release()
@@ -137,14 +174,14 @@ func TestRemoveThatCantFinishCanBeRunAgain(t *testing.T) {
 	if code := h.app.Run([]string{"rm", "work"}); code != exitOK {
 		t.Errorf("second rm: exit %d, stderr %q", code, h.err)
 	}
-	if _, err := os.Stat(work.ConfigDir); !os.IsNotExist(err) {
+	if _, err := os.Stat(work.Dir); !os.IsNotExist(err) {
 		t.Error("account folder still exists after the second rm")
 	}
 }
 
 func TestRemoveRefusesFoldersClaudeAsDidNotMake(t *testing.T) {
 	h := newHarness(t)
-	personal := h.layout.AccountDir("personal")
+	personal := h.claude.Home.AccountDir("personal")
 	mustWrite(t, filepath.Join(personal, ".claude.json"), "{}")
 
 	code := h.app.Run([]string{"rm", "personal"})
@@ -159,7 +196,7 @@ func TestRemoveRefusesFoldersClaudeAsDidNotMake(t *testing.T) {
 
 func TestLaunchRefusesFoldersClaudeAsDidNotMake(t *testing.T) {
 	h := newHarness(t)
-	mustWrite(t, filepath.Join(h.layout.AccountDir("personal"), ".claude.json"), "{}")
+	mustWrite(t, filepath.Join(h.claude.Home.AccountDir("personal"), ".claude.json"), "{}")
 
 	code := h.app.Run([]string{"personal"})
 
@@ -212,7 +249,7 @@ func TestMainIsRefusedAsAccountName(t *testing.T) {
 	if code != exitBadArgs || !strings.Contains(h.err.String(), `plain "claude"`) {
 		t.Errorf("exit %d, stderr %q", code, h.err)
 	}
-	if _, err := os.Stat(h.layout.AccountDir("main")); !os.IsNotExist(err) {
+	if _, err := os.Stat(h.claude.Home.AccountDir("main")); !os.IsNotExist(err) {
 		t.Error("created a folder for main")
 	}
 }
@@ -220,12 +257,14 @@ func TestMainIsRefusedAsAccountName(t *testing.T) {
 func TestRemoveRefusesAnAccountFolderThatIsALink(t *testing.T) {
 	h := newHarness(t)
 	moved := filepath.Join(t.TempDir(), "work-moved")
-	work := account.Named(h.layout, "work")
-	if err := h.app.prepare(account.Account{Name: "work", Kind: account.Managed, ConfigDir: moved, CredentialsFile: filepath.Join(moved, ".credentials.json"), StateFile: filepath.Join(moved, ".claude.json")}); err != nil {
+	if err := os.Mkdir(moved, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.app.prepare(account.Account{Name: "work", Tool: h.claude, Kind: account.Managed, Dir: moved}); err != nil {
 		t.Fatal(err)
 	}
 	mustWrite(t, filepath.Join(moved, "session-notes.md"), "the account's own files")
-	if err := os.Symlink(moved, work.ConfigDir); err != nil {
+	if err := os.Symlink(moved, h.claude.Home.AccountDir("work")); err != nil {
 		t.Skipf("can't create a folder link here: %v", err)
 	}
 

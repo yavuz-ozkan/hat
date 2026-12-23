@@ -43,16 +43,16 @@ type Checker struct {
 var limitLabels = map[string]string{"session": "5-hour", "weekly_all": "Week", "weekly_scoped": "Week"}
 
 func (c Checker) Measure(acct account.Account) Row {
-	doc, _ := state.Read(acct.StateFile)
+	doc, _ := state.Read(acct.StateFile())
 	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}, Source: FromLive}
 
-	signIn := readSignIn(acct.CredentialsFile)
+	signIn := readSignIn(acct.SignInFile())
 	switch {
 	case signIn.Token == "":
-		row.Problem = &Problem{NotSignedIn, "Not signed in. Run: " + acct.SignInHint()}
+		row.Problem = &Problem{NotSignedIn, "Not signed in. Run: " + signInHint(acct)}
 		return row
 	case !signIn.freshAt(c.Now()):
-		row.Problem = &Problem{SignInExpired, "Sign-in expired and Claude couldn't renew it, which also happens with no internet connection. If you're online, sign in again: " + acct.SignInHint()}
+		row.Problem = &Problem{SignInExpired, "Sign-in expired and Claude couldn't renew it, which also happens with no internet connection. If you're online, sign in again: " + signInHint(acct)}
 		return row
 	}
 
@@ -82,7 +82,7 @@ func (c Checker) fetch(token string, acct account.Account) ([]Limit, *Problem) {
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		return nil, &Problem{SignInRejected, "Anthropic turned this sign-in down. Sign in again: " + acct.SignInHint()}
+		return nil, &Problem{SignInRejected, "Anthropic turned this sign-in down. Sign in again: " + signInHint(acct)}
 	case http.StatusTooManyRequests:
 		return nil, &Problem{RateLimited, "Anthropic is rate limiting usage checks. Try again in a minute."}
 	default:
@@ -156,7 +156,7 @@ type signIn struct {
 }
 
 func NeedsRenewal(acct account.Account, now time.Time) bool {
-	signIn := readSignIn(acct.CredentialsFile)
+	signIn := readSignIn(acct.SignInFile())
 	return signIn.Token != "" && !signIn.freshAt(now)
 }
 

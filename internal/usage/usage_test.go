@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
+	"github.com/yavuz-ozkan/hat/internal/claude"
+	"github.com/yavuz-ozkan/hat/internal/layout"
+	"github.com/yavuz-ozkan/hat/internal/tool"
 )
 
 var now = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
@@ -22,21 +25,20 @@ const okBody = `{"limits":[
   {"kind":"brand_new_limit","percent":5,"resets_at":null}
 ],"five_hour":null}`
 
+// claudeCode is Claude Code's table for a home, as main.go builds it.
+func claudeCode(home string) tool.Tool {
+	return claude.New(layout.ForHome(home, layout.UserDirs{Config: filepath.Join(home, "config"), Cache: filepath.Join(home, "cache")}))
+}
+
 func accountWithSignIn(t *testing.T, token string, expiresAt time.Time) account.Account {
 	t.Helper()
 	dir := t.TempDir()
-	acct := account.Account{
-		Name:            "work",
-		Kind:            account.Managed,
-		ConfigDir:       dir,
-		CredentialsFile: filepath.Join(dir, ".credentials.json"),
-		StateFile:       filepath.Join(dir, ".claude.json"),
-	}
+	acct := account.Account{Name: "work", Tool: claudeCode(dir), Kind: account.Managed, Dir: dir}
 	if token != "" {
 		writeSignIn(t, acct, token, expiresAt)
 	}
 	state := `{"oauthAccount":{"emailAddress":"work@example.com"}}`
-	if err := os.WriteFile(acct.StateFile, []byte(state), 0o600); err != nil {
+	if err := os.WriteFile(acct.StateFile(), []byte(state), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return acct
@@ -45,7 +47,7 @@ func accountWithSignIn(t *testing.T, token string, expiresAt time.Time) account.
 func writeSignIn(t *testing.T, acct account.Account, token string, expiresAt time.Time) {
 	t.Helper()
 	creds := fmt.Sprintf(`{"claudeAiOauth":{"accessToken":%q,"expiresAt":%d}}`, token, expiresAt.UnixMilli())
-	if err := os.WriteFile(acct.CredentialsFile, []byte(creds), 0o600); err != nil {
+	if err := os.WriteFile(acct.SignInFile(), []byte(creds), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -260,6 +262,22 @@ func TestRenderShowsBarsResetsAndProblems(t *testing.T) {
 	for _, want := range []string{"main@example.com", "Week, Fable", strings.Repeat("█", barWidth), "100%", "resets in 1d 2h", "(no account yet)", "Not signed in. Run: hat client-a"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("output missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestSignInHintIsTheCommandForEachKindOfAccount(t *testing.T) {
+	home := t.TempDir()
+	table := claudeCode(home)
+	separate := table.Home.AccountDir("personal")
+	hints := map[string]account.Account{
+		"claude, then /login": {Name: "main", Tool: table, Kind: account.Main, Dir: table.Home.Main},
+		"hat work":            {Name: "work", Tool: table, Kind: account.Managed, Dir: table.Home.AccountDir("work")},
+		"start Claude with CLAUDE_CONFIG_DIR=" + separate + ", then /login": {Name: "personal", Tool: table, Kind: account.Unmanaged, Dir: separate},
+	}
+	for want, acct := range hints {
+		if got := signInHint(acct); got != want {
+			t.Errorf("signInHint(%s) = %q, want %q", acct.Name, got, want)
 		}
 	}
 }

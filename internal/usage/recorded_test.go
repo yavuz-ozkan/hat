@@ -157,7 +157,7 @@ func TestRecordedWithNothingRecordedSaysHowToStart(t *testing.T) {
 
 func TestRecordedCallsAnAccountWithOnlyConnectorSignInsNotSignedIn(t *testing.T) {
 	acct := accountWithSignIn(t, "", time.Time{})
-	if err := os.WriteFile(acct.CredentialsFile, []byte(`{"mcpOAuth":{"linear":{"accessToken":"connector"}}}`), 0o600); err != nil {
+	if err := os.WriteFile(acct.SignInFile(), []byte(`{"mcpOAuth":{"linear":{"accessToken":"connector"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

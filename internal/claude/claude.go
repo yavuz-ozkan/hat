@@ -1,35 +1,98 @@
+// Package claude is everything hat knows about Claude Code.
 package claude
 
 import (
 	"context"
-	"errors"
-	"os"
-	"os/exec"
-	"runtime"
-	"slices"
-	"strings"
+	"encoding/json"
+	"path/filepath"
 	"time"
+
+	"github.com/yavuz-ozkan/hat/internal/layout"
+	"github.com/yavuz-ozkan/hat/internal/memory"
+	"github.com/yavuz-ozkan/hat/internal/run"
+	"github.com/yavuz-ozkan/hat/internal/state"
+	"github.com/yavuz-ozkan/hat/internal/tool"
 )
 
-type Runner struct {
-	Executable string
+const (
+	mainDirName        = ".claude"
+	credentialsFile    = ".credentials.json"
+	stateFile          = ".claude.json"
+	marker             = ".hat"
+	markerBeforeRename = ".claude-as"
+)
+
+// New is Claude Code as hat runs it.
+func New(l layout.Layout) tool.Tool {
+	// The main account's state file sits beside its folder, not inside it,
+	// because the main account runs with CLAUDE_CONFIG_DIR unset.
+	mainStateFile := filepath.Join(l.Home, stateFile)
+	return tool.Tool{
+		ID:      "claude",
+		Name:    "Claude",
+		Product: "Claude Code",
+		Command: "claude",
+		Home: tool.Home{
+			Main:            filepath.Join(l.Home, mainDirName),
+			AccountPrefix:   filepath.Join(l.Home, mainDirName+"-"),
+			EnvVar:          "CLAUDE_CONFIG_DIR",
+			SignInFile:      credentialsFile,
+			StateFile:       stateFile,
+			MainStateFile:   mainStateFile,
+			FirstRunLeaves:  "projects",
+			Markers:         []string{marker, markerBeforeRename},
+			PredecessorLink: "CLAUDE.md",
+		},
+		Shared: []string{
+			"CLAUDE.md",
+			"settings.json",
+			"settings.local.json",
+			"history.jsonl",
+			"skills",
+			"agents",
+			"commands",
+			"output-styles",
+			"plugins",
+			"projects",
+			"file-history",
+		},
+		PerAccount: map[string]string{
+			credentialsFile:    "its sign-in",
+			stateFile:          "its state and connector sign-ins",
+			marker:             "the hat marker",
+			markerBeforeRename: "the hat marker from before hat was renamed",
+			"browser-profile":  "its saved website logins",
+		},
+		AmbientCredentials: []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"},
+		SignInSteps:        [][]string{{"auth", "login", "--claudeai"}, {"auth", "status"}},
+		Locate:             func() (run.Program, error) { return locate(executable(l.Home)) },
+		Inherit: func(accountDir string) error {
+			return state.InheritFromMain(mainStateFile, filepath.Join(accountDir, stateFile))
+		},
+		Handoffs: handoffs,
+	}
 }
 
-func Env(set map[string]string, unset ...string) []string {
-	replaced := slices.Clone(unset)
-	for name := range set {
-		replaced = append(replaced, name)
+// MemoryHost is where every account's memory lives: the main account's
+// projects folder.
+func MemoryHost(l layout.Layout) memory.Host {
+	return memory.Host{ProjectsDir: filepath.Join(l.Home, mainDirName, "projects")}
+}
+
+// handoffs points the account's memory straight at the main account's folder
+// for the project. Every managed account reaches the shared memory through
+// its projects link, and Claude asks before every write that passes through a
+// link into its own settings area. Its autoMemoryDirectory setting sends
+// memory writes to a named folder instead, and writes to that folder need no
+// approval. Where hat can't work out the folder, Claude starts without the
+// setting.
+func handoffs(store memory.Store) []tool.Handoff {
+	dir, ok := store.Dir()
+	if !ok {
+		return []tool.Handoff{{}}
 	}
-	var env []string
-	for _, kv := range os.Environ() {
-		if !isOneOf(envName(kv), replaced) {
-			env = append(env, kv)
-		}
-	}
-	for name, value := range set {
-		env = append(env, name+"="+value)
-	}
-	return env
+	settings, _ := json.Marshal(map[string]string{"autoMemoryDirectory": dir})
+	return []tool.Handoff{{Args: []string{"--settings", string(settings)}}}
 }
 
 // RenewSignIn gets Claude to renew an expired sign-in itself, by running the
@@ -41,58 +104,13 @@ func Env(set map[string]string, unset ...string) []string {
 //
 // It runs in the account's own folder: `mcp list` also health-checks the
 // current folder's project connectors, which renewal has no business starting.
-func (r Runner) RenewSignIn(env []string, accountDir string) {
+func RenewSignIn(program run.Program, env []string, accountDir string) {
 	ctx, cancel := context.WithTimeout(context.Background(), renewTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.Executable, "mcp", "list")
+	cmd := program.Command(ctx, "mcp", "list")
 	cmd.Env = env
 	cmd.Dir = accountDir
 	_ = cmd.Run()
 }
 
 const renewTimeout = 45 * time.Second
-
-func (r Runner) SignIn(env []string) error {
-	for _, args := range [][]string{{"auth", "login", "--claudeai"}, {"auth", "status"}} {
-		cmd := exec.Command(r.Executable, args...)
-		cmd.Env = env
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// envName is the variable name in a NAME=value entry. Windows keeps hidden
-// per-drive entries like "=C:=C:\dev" whose name starts with "=".
-func envName(kv string) string {
-	start := 0
-	if strings.HasPrefix(kv, "=") {
-		start = 1
-	}
-	if i := strings.Index(kv[start:], "="); i >= 0 {
-		return kv[:start+i]
-	}
-	return kv
-}
-
-func isOneOf(name string, names []string) bool {
-	for _, candidate := range names {
-		if candidate == name || (runtime.GOOS == "windows" && strings.EqualFold(candidate, name)) {
-			return true
-		}
-	}
-	return false
-}
-
-func exitCode(err error) (int, error) {
-	if err == nil {
-		return 0, nil
-	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return exitErr.ExitCode(), nil
-	}
-	return 1, err
-}

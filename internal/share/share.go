@@ -4,68 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 )
-
-var SharedAllowlist = []string{
-	"CLAUDE.md",
-	"settings.json",
-	"settings.local.json",
-	"history.jsonl",
-	"skills",
-	"agents",
-	"commands",
-	"output-styles",
-	"plugins",
-	"projects",
-	"file-history",
-}
-
-var perAccount = map[string]string{
-	".credentials.json": "its sign-in",
-	".claude.json":      "its state and connector sign-ins",
-	".hat":              "the hat marker",
-	".claude-as":        "the hat marker from before hat was renamed",
-	"browser-profile":   "its saved website logins",
-}
-
-func Items(alsoShare []string) ([]string, error) {
-	seen := map[string]bool{}
-	var items []string
-	for _, name := range SharedAllowlist {
-		seen[name] = true
-		items = append(items, name)
-	}
-	for _, name := range alsoShare {
-		if err := checkShareable(name); err != nil {
-			return nil, err
-		}
-		if !seen[name] {
-			seen[name] = true
-			items = append(items, name)
-		}
-	}
-	return items, nil
-}
-
-func checkShareable(name string) error {
-	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || filepath.IsAbs(name) {
-		return fmt.Errorf("alsoShare entries are names of files or folders directly inside the main config folder, like \"my-skill-data\"; %q isn't one. Fix it in alsoShare", name)
-	}
-	// Windows drops a trailing dot or space from a name and reads "a:b" as the
-	// stream b of file a, so such a name reaches a different file than it
-	// spells, possibly one the check below would refuse.
-	if runtime.GOOS == "windows" && (strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") || strings.Contains(name, ":")) {
-		return fmt.Errorf("alsoShare lists %q, but Windows reads a name ending in a dot or space, or holding a colon, as a different file. Write the name exactly as the file or folder is named, like \"my-skill-data\"", name)
-	}
-	for owned, holds := range perAccount {
-		if filepath.Clean(name) == owned || (runtime.GOOS == "windows" && strings.EqualFold(name, owned)) {
-			return fmt.Errorf("alsoShare lists %q, which holds %s for a single account, so sharing it would make every account use the same one. Remove it from alsoShare", name, holds)
-		}
-	}
-	return nil
-}
 
 // PrivateCopy reports a shared item that exists in the account folder as a
 // real file or folder instead of a link. Claude does this when it replaces a

@@ -1,16 +1,12 @@
-// Package memory points a managed account's auto-memory straight at the main
-// account's folder for the project.
+// Package memory finds the folder a project's notes live in.
 //
-// Every managed account reaches the shared memory through its `projects` link,
-// and Claude asks before every write that passes through a link into its own
-// settings area. Claude's autoMemoryDirectory setting sends memory writes to a
-// named folder instead, and writes to that folder need no approval. The
-// setting is one folder, not one per project, so it has to be worked out at
-// each launch from the folder Claude starts in.
+// Claude Code files every project's memory under its main account's projects
+// folder, in a folder named for the project. hat works out that name at each
+// launch from the folder the tool starts in, so every account reads and adds
+// to the same notes.
 package memory
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -56,11 +52,21 @@ func isASCIILetterOrDigit(r rune) bool {
 	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
 }
 
-// SettingsArgs points the account's memory at main's folder for the project
-// launchDir belongs to. On Unix Claude keys by the physical folder, which is
-// what Node's process.cwd() returns, while Go's Getwd returns $PWD, which can
-// go through a symlink.
-func SettingsArgs(mainDir, launchDir string) []string {
+// Host is the folder Claude Code files every project's memory under. It is
+// the main Claude account's, because plain "claude" runs without hat and
+// looks nowhere else.
+type Host struct{ ProjectsDir string }
+
+// Store is one project's notes: MEMORY.md, the index Claude loads every
+// session, and one markdown file per note.
+type Store struct {
+	dir string // empty when Claude hashes the key and hat can't follow
+}
+
+// StoreFor is the notes for the project launchDir belongs to. On Unix Claude
+// keys by the physical folder, which is what Node's process.cwd() returns,
+// while Go's Getwd returns $PWD, which can go through a symlink.
+func (h Host) StoreFor(launchDir string) Store {
 	if runtime.GOOS != "windows" {
 		if physical, err := filepath.EvalSymlinks(launchDir); err == nil {
 			launchDir = physical
@@ -68,10 +74,13 @@ func SettingsArgs(mainDir, launchDir string) []string {
 	}
 	key := Key(ProjectRoot(launchDir))
 	if len(key) > maxKeyLength {
-		return nil
+		return Store{}
 	}
-	settings, _ := json.Marshal(map[string]string{
-		"autoMemoryDirectory": filepath.Join(mainDir, "projects", key, "memory"),
-	})
-	return []string{"--settings", string(settings)}
+	return Store{dir: filepath.Join(h.ProjectsDir, key, "memory")}
+}
+
+// Dir is the folder the notes are in. ok is false when hat can't work out
+// where Claude keeps them.
+func (s Store) Dir() (dir string, ok bool) {
+	return s.dir, s.dir != ""
 }

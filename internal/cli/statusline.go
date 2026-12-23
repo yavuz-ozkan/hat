@@ -21,8 +21,11 @@ import (
 func (a App) statusline(command []string) int {
 	input, _ := io.ReadAll(a.In)
 	line, err := usage.ParseStatusLine(input)
-	if path, listed := a.Layout.UsageFile(os.Getenv("CLAUDE_CONFIG_DIR")); listed && err == nil {
-		_ = usage.Save(path, line, time.Now())
+	// The status line is the main account's tool's, and that tool's variable
+	// says which account it is running as.
+	home := a.Accounts.Main().Tool.Home
+	if record, listed := home.UsageRecord(os.Getenv(home.EnvVar)); listed && err == nil {
+		_ = usage.Save(a.Layout.UsageFile(record), line, time.Now())
 	}
 	return showStatusLine(a.Out, a.Err, command, input, line)
 }

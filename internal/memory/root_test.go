@@ -182,7 +182,7 @@ func TestProjectRootNeverRunsGit(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "x&md %HAT_GIT_PROOF%&rem")
 	writeTree(t, dir, map[string]string{".git/HEAD": "ref: refs/heads/main\n"})
 
-	SettingsArgs(filepath.Join(t.TempDir(), "main"), dir)
+	Host{ProjectsDir: filepath.Join(t.TempDir(), "main", "projects")}.StoreFor(dir)
 
 	if _, err := os.Stat(proof); err == nil {
 		t.Error("finding the project root ran the git on PATH")

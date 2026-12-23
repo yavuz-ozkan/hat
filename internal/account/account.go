@@ -1,6 +1,9 @@
+// Package account turns a name into an account: one sign-in for one tool,
+// kept in a folder under that tool's prefix.
 package account
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yavuz-ozkan/hat/internal/layout"
 	"github.com/yavuz-ozkan/hat/internal/share"
+	"github.com/yavuz-ozkan/hat/internal/tool"
 )
 
 type Kind int
@@ -20,91 +23,147 @@ const (
 	Unmanaged
 )
 
-const (
-	markerFile       = ".hat"
-	legacyMarkerFile = ".claude-as"
-	credentialsFile  = ".credentials.json"
-)
+// Name is an account name a person may type. The field is unexported so the
+// only way to get one is ParseName.
+type Name struct{ text string }
 
-type Account struct {
-	Name            string
-	Kind            Kind
-	ConfigDir       string
-	CredentialsFile string
-	StateFile       string
-}
+var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-func (a Account) Exists() bool {
-	return !notCreatedYet(a.ConfigDir)
-}
-
-func (a Account) SignInHint() string {
-	switch a.Kind {
-	case Main:
-		return "claude, then /login"
-	case Managed:
-		return "hat " + a.Name
-	default:
-		return fmt.Sprintf("start Claude with CLAUDE_CONFIG_DIR=%s, then /login", a.ConfigDir)
+func ParseName(text string) (Name, error) {
+	if !validName.MatchString(text) {
+		return Name{}, fmt.Errorf("%q isn't a usable account name. Use lowercase letters, digits, and dashes, starting with a letter or digit, like work or client-a", text)
 	}
+	return Name{text: text}, nil
+}
+
+func (n Name) String() string {
+	return n.text
+}
+
+// Account is one sign-in for one tool: a folder.
+type Account struct {
+	Name string
+	Tool tool.Tool
+	Kind Kind
+	Dir  string
+}
+
+func (a Account) SignInFile() string {
+	return filepath.Join(a.Dir, a.Tool.Home.SignInFile)
+}
+
+func (a Account) SignedIn() bool {
+	_, err := os.Stat(a.SignInFile())
+	return !os.IsNotExist(err)
+}
+
+func (a Account) StateFile() string {
+	if a.Kind == Main {
+		return a.Tool.Home.MainStateFile
+	}
+	return filepath.Join(a.Dir, a.Tool.Home.StateFile)
 }
 
 func (a Account) Environment() (set map[string]string, unset []string) {
 	if a.Kind == Main {
-		return map[string]string{}, []string{"CLAUDE_CONFIG_DIR"}
+		return map[string]string{}, []string{a.Tool.Home.EnvVar}
 	}
-	return map[string]string{"CLAUDE_CONFIG_DIR": a.ConfigDir}, nil
+	return map[string]string{a.Tool.Home.EnvVar: a.Dir}, nil
 }
 
-var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+// Lookup is what a name means on disk. Sealed: Found, Free, Foreign, Clash.
+type Lookup interface{ lookup() }
 
-func ValidateName(name string) error {
-	if !validName.MatchString(name) {
-		return fmt.Errorf("%q isn't a usable account name. Use lowercase letters, digits, and dashes, starting with a letter or digit, like work or client-a", name)
-	}
-	return nil
+type Found struct{ Account Account }    // one folder hat made has the name
+type Free struct{}                      // no folder under any tool's prefix
+type Foreign struct{ Account Account }  // only a folder hat didn't make has it
+type Clash struct{ Accounts []Account } // hat made a folder for it under two tools
+
+func (Found) lookup()   {}
+func (Free) lookup()    {}
+func (Foreign) lookup() {}
+func (Clash) lookup()   {}
+
+// Directory is the accounts on this machine, across tools.
+type Directory struct{ Tools []tool.Tool }
+
+// Main is the account "hat usage" calls main: the first tool's own folder,
+// the one its plain command runs.
+func (d Directory) Main() Account {
+	first := d.Tools[0]
+	return Account{Name: "main", Tool: first, Kind: Main, Dir: first.Home.Main}
 }
 
-func MainAccount(l layout.Layout) Account {
-	return Account{
-		Name:            "main",
-		Kind:            Main,
-		ConfigDir:       l.MainDir,
-		CredentialsFile: filepath.Join(l.MainDir, credentialsFile),
-		StateFile:       l.MainStateFile,
+// Lookup ranks what it finds under every tool's prefix: a folder hat made
+// beats one it didn't, so accounts that start today keep starting.
+func (d Directory) Lookup(name Name) Lookup {
+	var made, foreign []Account
+	for _, t := range d.Tools {
+		dir := t.Home.AccountDir(name.text)
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			continue
+		}
+		acct := Account{Name: name.text, Tool: t, Kind: kindOf(t.Home, dir), Dir: dir}
+		if acct.Kind == Managed {
+			made = append(made, acct)
+		} else {
+			foreign = append(foreign, acct)
+		}
+	}
+	switch {
+	case len(made) == 1:
+		return Found{Account: made[0]}
+	case len(made) > 1:
+		return Clash{Accounts: made}
+	case len(foreign) > 0:
+		return Foreign{Account: foreign[0]}
+	default:
+		return Free{}
 	}
 }
 
-func Named(l layout.Layout, name string) Account {
-	dir := l.AccountDir(name)
-	return Account{
-		Name:            name,
-		Kind:            kindOf(l, dir),
-		ConfigDir:       dir,
-		CredentialsFile: filepath.Join(dir, credentialsFile),
-		StateFile:       filepath.Join(dir, ".claude.json"),
-	}
-}
+// ErrTaken means a folder for the name appeared while the person was
+// answering. The caller looks again.
+var ErrTaken = errors.New("a folder for this account appeared meanwhile")
 
-func All(l layout.Layout) ([]Account, error) {
-	entries, err := os.ReadDir(l.Home)
+// Create claims the folder in one step: a temporary folder with the marker
+// inside, renamed into place. A crash leaves nothing or a marked folder,
+// never an unmarked one hat would then refuse. The temporary folder is
+// readable only by its owner, as MkdirTemp makes it, and named outside every
+// tool's prefix, so a leftover is never listed as an account.
+func (d Directory) Create(name Name, t tool.Tool) (Account, error) {
+	acct := Account{Name: name.text, Tool: t, Kind: Managed, Dir: t.Home.AccountDir(name.text)}
+	// Unix renames over an empty folder, which would take one hat didn't make.
+	if _, err := os.Lstat(acct.Dir); err == nil {
+		return Account{}, ErrTaken
+	}
+	unfinished, err := os.MkdirTemp(filepath.Dir(acct.Dir), ".hat-new-*")
 	if err != nil {
-		return nil, err
+		return Account{}, err
 	}
+	defer os.RemoveAll(unfinished)
+	if err := writeMarker(t.Home, unfinished); err != nil {
+		return Account{}, err
+	}
+	if err := os.Rename(unfinished, acct.Dir); err != nil {
+		if _, statErr := os.Lstat(acct.Dir); statErr == nil {
+			return Account{}, ErrTaken
+		}
+		return Account{}, err
+	}
+	return acct, nil
+}
+
+// All is the main account, then every folder under a tool's prefix that the
+// tool has started in, sorted by kind and then name.
+func (d Directory) All() ([]Account, error) {
 	var found []Account
-	for _, entry := range entries {
-		name, ok := strings.CutPrefix(entry.Name(), layout.AccountDirPrefix)
-		if !ok || !entry.IsDir() || name == "" {
-			continue
+	for _, t := range d.Tools {
+		accounts, err := accountsOf(t)
+		if err != nil {
+			return nil, err
 		}
-		acct := Named(l, name)
-		if _, err := os.Stat(acct.StateFile); err != nil {
-			continue
-		}
-		if _, listed := l.UsageFile(acct.ConfigDir); !listed {
-			continue
-		}
-		found = append(found, acct)
+		found = append(found, accounts...)
 	}
 	sort.SliceStable(found, func(i, j int) bool {
 		if found[i].Kind != found[j].Kind {
@@ -112,78 +171,109 @@ func All(l layout.Layout) ([]Account, error) {
 		}
 		return found[i].Name < found[j].Name
 	})
-	return append([]Account{MainAccount(l)}, found...), nil
+	return append([]Account{d.Main()}, found...), nil
 }
 
-func MarkManaged(dir string) error {
-	path := filepath.Join(dir, markerFile)
+func accountsOf(t tool.Tool) ([]Account, error) {
+	prefix := filepath.Base(t.Home.AccountPrefix)
+	entries, err := os.ReadDir(filepath.Dir(t.Home.AccountPrefix))
+	if err != nil {
+		return nil, err
+	}
+	var found []Account
+	for _, entry := range entries {
+		name, ok := strings.CutPrefix(entry.Name(), prefix)
+		if !ok || !entry.IsDir() || name == "" {
+			continue
+		}
+		dir := t.Home.AccountDir(name)
+		acct := Account{Name: name, Tool: t, Kind: kindOf(t.Home, dir), Dir: dir}
+		if _, err := os.Stat(acct.StateFile()); err != nil {
+			continue
+		}
+		if _, listed := t.Home.UsageRecord(dir); !listed {
+			continue
+		}
+		found = append(found, acct)
+	}
+	return found, nil
+}
+
+const markerText = "This folder is managed by hat.\n"
+
+func MarkManaged(acct Account) error {
+	return writeMarker(acct.Tool.Home, acct.Dir)
+}
+
+func writeMarker(home tool.Home, dir string) error {
+	path := filepath.Join(dir, markerName(home))
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	}
-	return os.WriteFile(path, []byte("This folder is managed by hat.\n"), 0o644)
+	return os.WriteFile(path, []byte(markerText), 0o644)
 }
 
-// Remove deletes a managed account's folder, its marker last. A folder that
-// can't be emptied, say because a running Claude holds a file open, still
-// has the marker afterwards, so it stays hat's and hat rm can try again.
+func markerName(home tool.Home) string {
+	return home.Markers[0]
+}
+
 // CheckNotLinked refuses an account folder that is itself a link: deleting
 // through it would empty the folder it points to.
 func CheckNotLinked(acct Account) error {
 	// Go reports a Windows junction as irregular rather than as a symlink.
-	if info, err := os.Lstat(acct.ConfigDir); err == nil && info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
-		return fmt.Errorf("%s is a link to another folder, so hat won't delete through it. Delete the link itself if you mean to; that leaves the folder it points to alone", acct.ConfigDir)
+	if info, err := os.Lstat(acct.Dir); err == nil && info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return fmt.Errorf("%s is a link to another folder, so hat won't delete through it. Delete the link itself if you mean to; that leaves the folder it points to alone", acct.Dir)
 	}
 	return nil
 }
 
+// Remove deletes a managed account's folder, its marker last. A folder that
+// can't be emptied, say because a running tool holds a file open, still has
+// the marker afterwards, so it stays hat's and hat rm can try again.
 func Remove(acct Account) error {
 	if err := CheckNotLinked(acct); err != nil {
 		return err
 	}
-	if err := MarkManaged(acct.ConfigDir); err != nil {
+	if err := MarkManaged(acct); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(acct.ConfigDir)
+	entries, err := os.ReadDir(acct.Dir)
 	if err != nil {
 		return err
 	}
+	marker := markerName(acct.Tool.Home)
 	var firstFailure error
 	for _, entry := range entries {
-		if entry.Name() == markerFile {
+		if entry.Name() == marker {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(acct.ConfigDir, entry.Name())); err != nil && firstFailure == nil {
+		if err := os.RemoveAll(filepath.Join(acct.Dir, entry.Name())); err != nil && firstFailure == nil {
 			firstFailure = err
 		}
 	}
 	if firstFailure != nil {
 		return firstFailure
 	}
-	if err := os.Remove(filepath.Join(acct.ConfigDir, markerFile)); err != nil {
+	if err := os.Remove(filepath.Join(acct.Dir, marker)); err != nil {
 		return err
 	}
-	if err := os.Remove(acct.ConfigDir); err != nil {
+	if err := os.Remove(acct.Dir); err != nil {
 		// Something appeared in the folder, or held it open, after the sweep.
-		_ = MarkManaged(acct.ConfigDir)
+		_ = MarkManaged(acct)
 		return err
 	}
 	return nil
 }
 
-func kindOf(l layout.Layout, dir string) Kind {
-	if notCreatedYet(dir) || hasMarker(dir) || madeByOldScript(l, dir) {
+func kindOf(home tool.Home, dir string) Kind {
+	if hasMarker(home, dir) || madeByPredecessor(home, dir) {
 		return Managed
 	}
 	return Unmanaged
 }
 
-func notCreatedYet(dir string) bool {
-	_, err := os.Stat(dir)
-	return os.IsNotExist(err)
-}
-
-func hasMarker(dir string) bool {
-	for _, name := range []string{markerFile, legacyMarkerFile} {
+func hasMarker(home tool.Home, dir string) bool {
+	for _, name := range home.Markers {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			return true
 		}
@@ -191,6 +281,7 @@ func hasMarker(dir string) bool {
 	return false
 }
 
-func madeByOldScript(l layout.Layout, dir string) bool {
-	return share.IsLinkTo(filepath.Join(dir, "CLAUDE.md"), filepath.Join(l.MainDir, "CLAUDE.md"))
+func madeByPredecessor(home tool.Home, dir string) bool {
+	link := home.PredecessorLink
+	return link != "" && share.IsLinkTo(filepath.Join(dir, link), filepath.Join(home.Main, link))
 }

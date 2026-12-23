@@ -1,11 +1,9 @@
 package memory
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -107,51 +105,24 @@ func TestProjectRootOfASubmoduleIsTheSubmodule(t *testing.T) {
 	}
 }
 
-func TestSettingsArgsKeyByThePhysicalFolderOnUnix(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Claude keys by the folder as given on Windows")
-	}
-	physical, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "through-a-link")
-	if err := os.Symlink(physical, link); err != nil {
-		t.Fatal(err)
-	}
-
-	args := SettingsArgs("main", link)
-
-	if len(args) != 2 || !strings.Contains(args[1], Key(physical)) {
-		t.Errorf("args = %v, want the key of %s", args, physical)
-	}
-}
-
-func TestSettingsArgsPointAtMainMemoryFolder(t *testing.T) {
+func TestStoreForIsTheProjectsMemoryFolderUnderTheHost(t *testing.T) {
 	dir := t.TempDir()
-	mainDir := filepath.Join("home", ".claude")
+	host := Host{ProjectsDir: filepath.Join("home", ".claude", "projects")}
 
-	args := SettingsArgs(mainDir, dir)
+	got, ok := host.StoreFor(dir).Dir()
 
-	if len(args) != 2 || args[0] != "--settings" {
-		t.Fatalf("args = %v", args)
-	}
-	var settings map[string]string
-	if err := json.Unmarshal([]byte(args[1]), &settings); err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(mainDir, "projects", Key(ProjectRoot(dir)), "memory")
-	if settings["autoMemoryDirectory"] != want {
-		t.Errorf("autoMemoryDirectory = %q, want %q", settings["autoMemoryDirectory"], want)
+	if want := filepath.Join(host.ProjectsDir, Key(ProjectRoot(dir)), "memory"); !ok || got != want {
+		t.Errorf("Dir = %q, %t, want %q", got, ok, want)
 	}
 }
 
-func TestSettingsArgsSkipFolderNamesClaudeWouldHash(t *testing.T) {
-	long := filepath.Join(t.TempDir(), strings.Repeat("a", 220))
+func TestStoreHasNoFolderWhereClaudeWouldHashTheName(t *testing.T) {
+	long := filepath.Join(t.TempDir(), strings.Repeat("a", maxKeyLength+20))
 	if err := os.MkdirAll(long, 0o755); err != nil {
 		t.Skip("filesystem refused a long folder name")
 	}
-	if args := SettingsArgs("main", long); len(args) != 0 {
-		t.Errorf("args = %v, want none past %d characters", args, maxKeyLength)
+
+	if dir, ok := (Host{ProjectsDir: "projects"}).StoreFor(long).Dir(); ok {
+		t.Errorf("Dir = %q, want none past %d characters", dir, maxKeyLength)
 	}
 }
