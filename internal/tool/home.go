@@ -13,9 +13,11 @@ type Home struct {
 	EnvVar        string // CLAUDE_CONFIG_DIR: names the account folder a start uses
 	SignInFile    string // inside an account folder; its presence means signed in
 	// StateFile is where the tool keeps an account's state, inside its folder.
-	// The tool writes it on its first start there, so a folder without one
-	// isn't listed.
+	// Empty for a tool whose state hat doesn't read.
 	StateFile string
+	// ListedBy are files inside an account folder. A folder holding none of
+	// them isn't listed as an account: the tool has never started there.
+	ListedBy []string
 	// MainStateFile is the main account's, absolute, for a tool that keeps it
 	// outside Main.
 	MainStateFile string

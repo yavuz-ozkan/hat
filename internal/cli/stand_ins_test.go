@@ -11,17 +11,21 @@ import (
 
 	"github.com/yavuz-ozkan/hat/internal/account"
 	"github.com/yavuz-ozkan/hat/internal/claude"
+	"github.com/yavuz-ozkan/hat/internal/codex"
+	"github.com/yavuz-ozkan/hat/internal/fakecodex"
 	"github.com/yavuz-ozkan/hat/internal/layout"
 	"github.com/yavuz-ozkan/hat/internal/tool"
 )
 
-// TestMain lets a test run this test binary as one of three programs, the
+// TestMain lets a test run this test binary as one of four programs, the
 // same on Windows and Linux: someone's own status line command, hat itself,
-// or, through a copy named claude, Claude Code.
+// or, through a copy named claude or codex, that tool.
 func TestMain(m *testing.M) {
 	switch {
 	case strings.HasPrefix(filepath.Base(os.Args[0]), "claude"):
 		actAsClaude()
+	case strings.HasPrefix(filepath.Base(os.Args[0]), "codex"):
+		fakecodex.Main()
 	case os.Getenv("HAT_TEST_OWN_STATUS_LINE") == "1":
 		actAsOwnStatusLine()
 	case os.Getenv("HAT_TEST_HOME") != "":
@@ -52,7 +56,7 @@ func actAsHat(home string) {
 func testApp(l layout.Layout) App {
 	return App{
 		Layout:      l,
-		Accounts:    account.Directory{Tools: []tool.Tool{claude.New(l)}},
+		Accounts:    account.Directory{Tools: []tool.Tool{claude.New(l), codex.New(l)}},
 		Memory:      claude.MemoryHost(l),
 		RenewSignIn: claude.RenewSignIn,
 	}

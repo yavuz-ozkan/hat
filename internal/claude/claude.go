@@ -38,6 +38,7 @@ func New(l layout.Layout) tool.Tool {
 			EnvVar:          "CLAUDE_CONFIG_DIR",
 			SignInFile:      credentialsFile,
 			StateFile:       stateFile,
+			ListedBy:        []string{stateFile},
 			MainStateFile:   mainStateFile,
 			FirstRunLeaves:  "projects",
 			Markers:         []string{marker, markerBeforeRename},
@@ -63,9 +64,15 @@ func New(l layout.Layout) tool.Tool {
 			markerBeforeRename: "the hat marker from before hat was renamed",
 			"browser-profile":  "its saved website logins",
 		},
+		TakesAlsoShare:     true,
 		AmbientCredentials: []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"},
 		SignInSteps:        [][]string{{"auth", "login", "--claudeai"}, {"auth", "status"}},
-		Locate:             func() (run.Program, error) { return locate(executable(l.Home)) },
+		Says: tool.Wording{
+			FirstRun: "First run for '%[1]s'. A browser window will open: sign in with the %[1]s account.",
+			Removed:  "its sign-in, connector sign-ins, saved browser logins, and recorded usage",
+			Kept:     "Shared memory, settings, and skills are untouched in %[1]s.",
+		},
+		Locate: func() (run.Program, error) { return locate(executable(l.Home)) },
 		Inherit: func(accountDir string) error {
 			return state.InheritFromMain(mainStateFile, filepath.Join(accountDir, stateFile))
 		},

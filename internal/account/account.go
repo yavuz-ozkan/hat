@@ -3,12 +3,13 @@
 package account
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yavuz-ozkan/hat/internal/share"
@@ -71,6 +72,20 @@ func (a Account) Environment() (set map[string]string, unset []string) {
 	return map[string]string{a.Tool.Home.EnvVar: a.Dir}, nil
 }
 
+// StartHint is what a person types to start the account: hat and its name
+// for one hat made, the tool's own command for main, and for a folder hat
+// didn't make, the tool's variable and command in the syntax of their shell.
+func (a Account) StartHint() string {
+	switch a.Kind {
+	case Main:
+		return a.Tool.Command
+	case Managed:
+		return "hat " + a.Name
+	default:
+		return withVariable(a.Tool.Home.EnvVar, a.Dir, a.Tool.Command)
+	}
+}
+
 // Lookup is what a name means on disk. Sealed: Found, Free, Foreign, Clash.
 type Lookup interface{ lookup() }
 
@@ -97,26 +112,36 @@ func (d Directory) Main() Account {
 // Lookup ranks what it finds under every tool's prefix: a folder hat made
 // beats one it didn't, so accounts that start today keep starting.
 func (d Directory) Lookup(name Name) Lookup {
-	var made, foreign []Account
+	var holders folders
 	for _, t := range d.Tools {
 		dir := t.Home.AccountDir(name.text)
 		if _, err := os.Stat(dir); os.IsNotExist(err) {
 			continue
 		}
-		acct := Account{Name: name.text, Tool: t, Kind: kindOf(t.Home, dir), Dir: dir}
-		if acct.Kind == Managed {
-			made = append(made, acct)
-		} else {
-			foreign = append(foreign, acct)
-		}
+		holders.add(Account{Name: name.text, Tool: t, Kind: kindOf(t.Home, dir), Dir: dir})
 	}
+	return holders.lookup()
+}
+
+// folders are the folders one name has, across tools, in tool order.
+type folders struct{ made, foreign []Account }
+
+func (f *folders) add(acct Account) {
+	if acct.Kind == Managed {
+		f.made = append(f.made, acct)
+	} else {
+		f.foreign = append(f.foreign, acct)
+	}
+}
+
+func (f folders) lookup() Lookup {
 	switch {
-	case len(made) == 1:
-		return Found{Account: made[0]}
-	case len(made) > 1:
-		return Clash{Accounts: made}
-	case len(foreign) > 0:
-		return Foreign{Account: foreign[0]}
+	case len(f.made) == 1:
+		return Found{Account: f.made[0]}
+	case len(f.made) > 1:
+		return Clash{Accounts: f.made}
+	case len(f.foreign) > 0:
+		return Foreign{Account: f.foreign[0]}
 	default:
 		return Free{}
 	}
@@ -154,27 +179,48 @@ func (d Directory) Create(name Name, t tool.Tool) (Account, error) {
 	return acct, nil
 }
 
-// All is the main account, then every folder under a tool's prefix that the
-// tool has started in, sorted by kind and then name.
-func (d Directory) All() ([]Account, error) {
-	var found []Account
+// All is the first tool's main account, then every account a name would
+// start or be refused as, sorted by kind and then name, so no name is listed
+// twice. A name hat made a folder for under two tools comes back as a Clash
+// beside the list, since it is neither tool's account until one is renamed.
+func (d Directory) All() ([]Account, []Clash, error) {
+	byName := map[string]*folders{}
 	for _, t := range d.Tools {
-		accounts, err := accountsOf(t)
+		found, err := foldersOf(t)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		found = append(found, accounts...)
+		for _, acct := range found {
+			if byName[acct.Name] == nil {
+				byName[acct.Name] = &folders{}
+			}
+			byName[acct.Name].add(acct)
+		}
 	}
-	sort.SliceStable(found, func(i, j int) bool {
-		if found[i].Kind != found[j].Kind {
-			return found[i].Kind < found[j].Kind
+	var accounts []Account
+	var clashes []Clash
+	for _, holders := range byName {
+		switch found := holders.lookup().(type) {
+		case Found:
+			accounts = append(accounts, found.Account)
+		case Foreign:
+			accounts = append(accounts, found.Account)
+		case Clash:
+			clashes = append(clashes, found)
 		}
-		return found[i].Name < found[j].Name
+	}
+	accounts = slices.DeleteFunc(accounts, func(acct Account) bool { return !acct.listed() })
+	slices.SortFunc(accounts, func(a, b Account) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
 	})
-	return append([]Account{d.Main()}, found...), nil
+	slices.SortFunc(clashes, func(a, b Clash) int {
+		return cmp.Compare(a.Accounts[0].Name, b.Accounts[0].Name)
+	})
+	return append([]Account{d.Main()}, accounts...), clashes, nil
 }
 
-func accountsOf(t tool.Tool) ([]Account, error) {
+// foldersOf is every folder under t's prefix, an account or not.
+func foldersOf(t tool.Tool) ([]Account, error) {
 	prefix := filepath.Base(t.Home.AccountPrefix)
 	entries, err := os.ReadDir(filepath.Dir(t.Home.AccountPrefix))
 	if err != nil {
@@ -187,16 +233,21 @@ func accountsOf(t tool.Tool) ([]Account, error) {
 			continue
 		}
 		dir := t.Home.AccountDir(name)
-		acct := Account{Name: name, Tool: t, Kind: kindOf(t.Home, dir), Dir: dir}
-		if _, err := os.Stat(acct.StateFile()); err != nil {
-			continue
-		}
-		if _, listed := t.Home.UsageRecord(dir); !listed {
-			continue
-		}
-		found = append(found, acct)
+		found = append(found, Account{Name: name, Tool: t, Kind: kindOf(t.Home, dir), Dir: dir})
 	}
 	return found, nil
+}
+
+// listed is whether the account's tool has started in its folder, and its
+// usage has a record to be shown from.
+func (a Account) listed() bool {
+	if _, recorded := a.Tool.Home.UsageRecord(a.Dir); !recorded {
+		return false
+	}
+	return slices.ContainsFunc(a.Tool.Home.ListedBy, func(file string) bool {
+		_, err := os.Stat(filepath.Join(a.Dir, file))
+		return err == nil
+	})
 }
 
 const markerText = "This folder is managed by hat.\n"

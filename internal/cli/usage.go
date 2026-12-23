@@ -27,14 +27,14 @@ func (a App) usage(args []string) int {
 			return a.fail(exitBadArgs, "usage doesn't take %q. Run hat usage, add --json for machine-readable output, or --recorded to read only what %s's status line saved.", arg, statusLineOwner)
 		}
 	}
-	accounts, err := a.Accounts.All()
+	accounts, clashes, err := a.Accounts.All()
 	if err != nil {
 		return a.fail(exitFailed, "couldn't list accounts in %s: %v", a.Layout.Home, err)
 	}
-	rows := a.recordedRows(accounts)
-	if live {
-		rows = a.liveRows(accounts)
+	for _, clash := range clashes {
+		say(a.Err, "hat: warning: %s", twoAccounts(clash))
 	}
+	rows := a.rows(accounts, live)
 
 	if asJSON {
 		encoder := json.NewEncoder(a.Out)
@@ -53,6 +53,32 @@ func (a App) usage(args []string) int {
 		fmt.Fprintf(a.Out, "%s%s%s\n", style.Dim, usage.LiveFooter, style.Reset)
 	}
 	return exitOK
+}
+
+// rows is one row per account, in the order given. An account of a tool with
+// a LimitsNote gets the note: hat reads nothing of its sign-in and asks
+// nobody about it.
+func (a App) rows(accounts []account.Account, live bool) []usage.Row {
+	var limitsRead []account.Account
+	for _, acct := range accounts {
+		if acct.Tool.LimitsNote == "" {
+			limitsRead = append(limitsRead, acct)
+		}
+	}
+	source, measure := usage.FromRecorded, a.recordedRows
+	if live {
+		source, measure = usage.FromLive, a.liveRows
+	}
+	measured := measure(limitsRead)
+	rows := make([]usage.Row, 0, len(accounts))
+	for _, acct := range accounts {
+		if acct.Tool.LimitsNote != "" {
+			rows = append(rows, usage.WithoutLimits(acct, source))
+			continue
+		}
+		rows, measured = append(rows, measured[0]), measured[1:]
+	}
+	return rows
 }
 
 func (a App) recordedRows(accounts []account.Account) []usage.Row {

@@ -19,6 +19,7 @@ func madeUpTool(home string, id tool.ID) tool.Tool {
 			Main:          filepath.Join(home, "."+string(id)),
 			AccountPrefix: filepath.Join(home, "."+string(id)+"-"),
 			StateFile:     "state.json",
+			ListedBy:      []string{"state.json"},
 			Markers:       []string{".hat"},
 		},
 	}
@@ -142,7 +143,7 @@ func TestAllListsEveryToolsAccountsAfterTheFirstToolsMain(t *testing.T) {
 	write(t, mustCreate(t, d, second, "a-side").StateFile())
 	folderHatDidNotMake(t, first, "a-theirs")
 
-	accounts, err := d.All()
+	accounts, _, err := d.All()
 	if err != nil {
 		t.Fatal(err)
 	}

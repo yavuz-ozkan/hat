@@ -11,6 +11,7 @@ import (
 	"github.com/yavuz-ozkan/hat/internal/account"
 	"github.com/yavuz-ozkan/hat/internal/claude"
 	"github.com/yavuz-ozkan/hat/internal/cli"
+	"github.com/yavuz-ozkan/hat/internal/codex"
 	"github.com/yavuz-ozkan/hat/internal/layout"
 	"github.com/yavuz-ozkan/hat/internal/terminal"
 	"github.com/yavuz-ozkan/hat/internal/tool"
@@ -60,8 +61,9 @@ func main() {
 	if exe, err := upgrade.InstalledPath(); err == nil {
 		upgrade.RemoveReplacedWindowsBinaries(exe)
 	}
-	// The only place that lists the tools.
-	tools := []tool.Tool{claude.New(l)}
+	// The only place that lists the tools. The order is the order of prompts
+	// and listings.
+	tools := []tool.Tool{claude.New(l), codex.New(l)}
 	app := cli.App{
 		Layout:        l,
 		Accounts:      account.Directory{Tools: tools},

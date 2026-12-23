@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
+	"github.com/yavuz-ozkan/hat/internal/tool"
 )
 
 // Problem codes, stable for anything that reads --json.
@@ -48,6 +49,7 @@ type Problem struct {
 type Row struct {
 	Account string  `json:"account"`
 	Kind    string  `json:"kind"`
+	Tool    tool.ID `json:"tool"`
 	Email   string  `json:"email"`
 	Limits  []Limit `json:"limits"`
 	// AsOf is when the limits were read: when hat asked Anthropic, or when the
@@ -55,6 +57,25 @@ type Row struct {
 	AsOf    *time.Time `json:"asOf"`
 	Source  string     `json:"source"`
 	Problem *Problem   `json:"problem,omitempty"`
+	// Note is said in place of limits for a tool whose limits hat doesn't
+	// read. It isn't a Problem: nothing is wrong.
+	Note string `json:"note,omitempty"`
+
+	// toolName stands where the email would for a tool hat reads no email
+	// from.
+	toolName string
+}
+
+// WithoutLimits is the row for an account of a tool with a LimitsNote: the
+// note, and whether the account is signed in. It only looks at whether the
+// sign-in file is there. It opens no file of the account's and asks nobody,
+// so source is just the kind of check the person asked for.
+func WithoutLimits(acct account.Account, source string) Row {
+	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Tool: acct.Tool.ID, Limits: []Limit{}, Source: source, Note: acct.Tool.LimitsNote, toolName: acct.Tool.Name}
+	if !acct.SignedIn() {
+		row.Problem = &Problem{NotSignedIn, "Not signed in. Run: " + acct.StartHint()}
+	}
+	return row
 }
 
 // LiveOrRecorded is the live row, unless the live check failed and the status

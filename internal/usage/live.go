@@ -44,7 +44,7 @@ var limitLabels = map[string]string{"session": "5-hour", "weekly_all": "Week", "
 
 func (c Checker) Measure(acct account.Account) Row {
 	doc, _ := state.Read(acct.StateFile())
-	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}, Source: FromLive}
+	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Tool: acct.Tool.ID, Email: doc.Email(), Limits: []Limit{}, Source: FromLive}
 
 	signIn := readSignIn(acct.SignInFile())
 	switch {

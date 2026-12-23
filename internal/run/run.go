@@ -86,7 +86,8 @@ var (
 
 // CanCarry reports why the operating system would refuse to start p with
 // args: a NUL byte, an escaped command line over 32,767 UTF-16 units on
-// Windows, or one argument over 128 KiB on Linux.
+// Windows, or one argument over 128 KiB on Linux. A program that is a script
+// its interpreter runs gets less room on Windows: see secondStartMargin.
 func (p Program) CanCarry(args []string) error {
 	argv := append([]string{p.path}, p.withLead(args)...)
 	for _, arg := range argv {
@@ -94,10 +95,22 @@ func (p Program) CanCarry(args []string) error {
 			return errNulInArgument
 		}
 	}
-	if !fitsACommandLine(argv) {
+	if !fitsACommandLine(argv, p.secondStartMargin()) {
 		return errTooLong
 	}
 	return nil
+}
+
+// secondStartMargin is the room held back on a command line for a script
+// whose interpreter starts the real program again with the same arguments:
+// node starts codex.exe from a folder deep inside the package, so the second
+// line is longer than the one hat measures by the difference between the two
+// paths.
+func (p Program) secondStartMargin() int {
+	if len(p.lead) == 0 {
+		return 0
+	}
+	return 1024
 }
 
 func Env(set map[string]string, unset ...string) []string {

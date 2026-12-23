@@ -19,19 +19,23 @@ type harness struct {
 	out, err *bytes.Buffer
 	layout   layout.Layout
 	claude   tool.Tool
+	codex    tool.Tool
+	// bin is the only folder on PATH when hat runs in its own process, so
+	// the machine's own Claude and Codex are never the ones started.
+	bin string
 }
 
 func newHarness(t *testing.T) harness {
 	t.Helper()
 	l := testLayout(t.TempDir())
 	app := testApp(l)
-	claude := app.Accounts.Tools[0]
+	claude, codex := app.Accounts.Tools[0], app.Accounts.Tools[1]
 	mustWrite(t, filepath.Join(claude.Home.Main, "projects", "repo", "memory", "MEMORY.md"), "shared memory")
 	mustWrite(t, filepath.Join(claude.Home.Main, "CLAUDE.md"), "shared instructions")
 	mustWrite(t, claude.Home.MainStateFile, `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"}}}`)
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
 	app.Out, app.Err, app.Version, app.LiveUsage = out, errOut, "test", nothingMayBeSent(t)
-	return harness{app: app, out: out, err: errOut, layout: l, claude: claude}
+	return harness{app: app, out: out, err: errOut, layout: l, claude: claude, codex: codex, bin: t.TempDir()}
 }
 
 func mustName(t *testing.T, text string) account.Name {
