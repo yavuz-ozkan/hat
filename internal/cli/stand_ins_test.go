@@ -9,7 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yavuz-ozkan/hat/internal/account"
+	"github.com/yavuz-ozkan/hat/internal/claude"
 	"github.com/yavuz-ozkan/hat/internal/layout"
+	"github.com/yavuz-ozkan/hat/internal/tool"
 )
 
 // TestMain lets a test run this test binary as one of three programs, the
@@ -40,8 +43,19 @@ func actAsOwnStatusLine() {
 }
 
 func actAsHat(home string) {
-	app := App{Layout: testLayout(home), In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Version: "test", CanAsk: true}
+	app := testApp(testLayout(home))
+	app.In, app.Out, app.Err, app.Version, app.CanAsk = os.Stdin, os.Stdout, os.Stderr, "test", true
 	os.Exit(app.Run(os.Args[1:]))
+}
+
+// testApp knows the tools main.go lists, for the home l is in.
+func testApp(l layout.Layout) App {
+	return App{
+		Layout:      l,
+		Accounts:    account.Directory{Tools: []tool.Tool{claude.New(l)}},
+		Memory:      claude.MemoryHost(l),
+		RenewSignIn: claude.RenewSignIn,
+	}
 }
 
 func testLayout(home string) layout.Layout {

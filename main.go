@@ -8,9 +8,12 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/yavuz-ozkan/hat/internal/account"
+	"github.com/yavuz-ozkan/hat/internal/claude"
 	"github.com/yavuz-ozkan/hat/internal/cli"
 	"github.com/yavuz-ozkan/hat/internal/layout"
 	"github.com/yavuz-ozkan/hat/internal/terminal"
+	"github.com/yavuz-ozkan/hat/internal/tool"
 	"github.com/yavuz-ozkan/hat/internal/upgrade"
 	"github.com/yavuz-ozkan/hat/internal/usage"
 )
@@ -57,8 +60,12 @@ func main() {
 	if exe, err := upgrade.InstalledPath(); err == nil {
 		upgrade.RemoveReplacedWindowsBinaries(exe)
 	}
+	// The only place that lists the tools.
+	tools := []tool.Tool{claude.New(l)}
 	app := cli.App{
 		Layout:        l,
+		Accounts:      account.Directory{Tools: tools},
+		Memory:        claude.MemoryHost(l),
 		In:            os.Stdin,
 		CanAsk:        terminal.SomeoneIsTyping(),
 		Out:           os.Stdout,
@@ -67,6 +74,7 @@ func main() {
 		Releases:      upgrade.ReleasesAt(cmp.Or(os.Getenv("HAT_RELEASES_URL"), upgrade.DefaultReleasesURL)),
 		InstalledPath: upgrade.InstalledPath,
 		LiveUsage:     usage.LiveChecker(),
+		RenewSignIn:   claude.RenewSignIn,
 	}
 	os.Exit(app.Run(os.Args[1:]))
 }

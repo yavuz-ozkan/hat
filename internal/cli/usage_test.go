@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yavuz-ozkan/hat/internal/account"
 	"github.com/yavuz-ozkan/hat/internal/usage"
 )
 
@@ -40,7 +39,7 @@ func TestUsageAsksEachAccountAndShowsTheRecordForOneThatFails(t *testing.T) {
 	h := newHarness(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	h.runStatusLine(t, statusLineInput)
-	mainsRecord, _ := h.layout.UsageFile(h.layout.MainDir)
+	mainsRecord := h.app.usageFile(h.app.Accounts.Main())
 	recorded, err := os.ReadFile(mainsRecord)
 	if err != nil {
 		t.Fatal(err)
@@ -48,12 +47,12 @@ func TestUsageAsksEachAccountAndShowsTheRecordForOneThatFails(t *testing.T) {
 	if err := os.Remove(mainsRecord); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, filepath.Join(h.layout.MainDir, ".credentials.json"), signedIn("main-token"))
-	work := account.Named(h.layout, "work")
+	mustWrite(t, filepath.Join(h.claude.Home.Main, ".credentials.json"), signedIn("main-token"))
+	work := h.created(t, "work")
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, work.CredentialsFile, signedIn("work-token"))
+	mustWrite(t, work.SignInFile(), signedIn("work-token"))
 	// Main's status line records while hat waits for an answer about main,
 	// and hat must still show it.
 	anthropic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -84,12 +83,12 @@ func TestUsageAsksEachAccountAndShowsTheRecordForOneThatFails(t *testing.T) {
 
 func TestUsageAsksEveryAccountAtTheSameTime(t *testing.T) {
 	h := newHarness(t)
-	mustWrite(t, filepath.Join(h.layout.MainDir, ".credentials.json"), signedIn("main-token"))
-	work := account.Named(h.layout, "work")
+	mustWrite(t, filepath.Join(h.claude.Home.Main, ".credentials.json"), signedIn("main-token"))
+	work := h.created(t, "work")
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, work.CredentialsFile, signedIn("work-token"))
+	mustWrite(t, work.SignInFile(), signedIn("work-token"))
 	arrived, bothArrived := make(chan struct{}, 2), make(chan struct{})
 	go func() {
 		<-arrived

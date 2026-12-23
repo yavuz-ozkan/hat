@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yavuz-ozkan/hat/internal/account"
 	"github.com/yavuz-ozkan/hat/internal/usage"
 )
 
@@ -63,11 +62,11 @@ func blockUsageFolder(t *testing.T, h harness) {
 
 func TestStatuslineRecordsTheAccountsLimitsAndPrintsADefaultLine(t *testing.T) {
 	h := newHarness(t)
-	work := account.Named(h.layout, "work")
+	work := h.created(t, "work")
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CLAUDE_CONFIG_DIR", work.ConfigDir)
+	t.Setenv("CLAUDE_CONFIG_DIR", work.Dir)
 	before := filesOutsideTheCache(t, h)
 
 	code := h.runStatusLine(t, statusLineInput)
@@ -75,8 +74,7 @@ func TestStatuslineRecordsTheAccountsLimitsAndPrintsADefaultLine(t *testing.T) {
 	if code != exitOK || h.out.String() != "Opus · 5h 23% · week 41%\n" {
 		t.Errorf("exit %d, printed %q", code, h.out)
 	}
-	workUsage, _ := h.layout.UsageFile(work.ConfigDir)
-	record, err := usage.Load(workUsage)
+	record, err := usage.Load(h.app.usageFile(work))
 	if err != nil || !strings.Contains(string(record.RateLimits), `"five_hour"`) || record.RecordedAt.IsZero() {
 		t.Errorf("record = %+v, %v", record, err)
 	}
@@ -158,11 +156,11 @@ func TestUsageShowsRecordedLimitsWithoutSendingAnything(t *testing.T) {
 	h := newHarness(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	h.runStatusLine(t, statusLineInput)
-	work := account.Named(h.layout, "work")
+	work := h.created(t, "work")
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, work.CredentialsFile, signedIn("not-sent"))
+	mustWrite(t, work.SignInFile(), signedIn("not-sent"))
 	h.out.Reset()
 
 	code := h.app.Run([]string{"usage", "--recorded", "--json"})
@@ -181,7 +179,7 @@ func TestUsageShowsRecordedLimitsWithoutSendingAnything(t *testing.T) {
 
 func TestUsageTextSaysHowToStartRecording(t *testing.T) {
 	h := newHarness(t)
-	mustWrite(t, filepath.Join(h.layout.MainDir, ".credentials.json"), `{"claudeAiOauth":{"accessToken":"not-sent","expiresAt":1}}`)
+	mustWrite(t, filepath.Join(h.claude.Home.Main, ".credentials.json"), `{"claudeAiOauth":{"accessToken":"not-sent","expiresAt":1}}`)
 
 	code := h.app.Run([]string{"usage", "--recorded"})
 

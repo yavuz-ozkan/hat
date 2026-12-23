@@ -9,6 +9,7 @@
 package usage
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/yavuz-ozkan/hat/internal/account"
@@ -70,3 +71,16 @@ func LiveOrRecorded(live, recorded Row) Row {
 }
 
 var kindNames = map[account.Kind]string{account.Main: "main", account.Managed: "managed", account.Unmanaged: "unmanaged"}
+
+// signInHint is what a person runs to sign acct in. Inside Claude Code, the
+// command is /login.
+func signInHint(acct account.Account) string {
+	switch acct.Kind {
+	case account.Main:
+		return acct.Tool.Command + ", then /login"
+	case account.Managed:
+		return "hat " + acct.Name
+	default:
+		return fmt.Sprintf("start %s with %s=%s, then /login", acct.Tool.Name, acct.Tool.Home.EnvVar, acct.Dir)
+	}
+}

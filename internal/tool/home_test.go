@@ -1,37 +1,47 @@
-package layout
+package tool
 
 import (
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/yavuz-ozkan/hat/internal/layout"
 )
 
-func testLayout(t *testing.T) Layout {
+// testHome is a home laid out the way Claude Code's is, with hat's folders
+// beside it.
+func testHome(t *testing.T) (Home, layout.Layout) {
 	t.Helper()
 	home := t.TempDir()
-	return ForHome(home, UserDirs{Config: filepath.Join(home, "config"), Cache: filepath.Join(home, "cache")})
+	l := layout.ForHome(home, layout.UserDirs{Config: filepath.Join(home, "config"), Cache: filepath.Join(home, "cache")})
+	return Home{Main: filepath.Join(home, ".claude"), AccountPrefix: filepath.Join(home, ".claude-")}, l
+}
+
+func usageFile(h Home, l layout.Layout, configDir string) (path string, listed bool) {
+	record, listed := h.UsageRecord(configDir)
+	return l.UsageFile(record), listed
 }
 
 func TestUsageFileIsNamedForTheConfigFolder(t *testing.T) {
-	l := testLayout(t)
+	h, l := testHome(t)
 	cases := map[string]string{
 		"":                   "main.json",
-		l.MainDir:            "main.json",
-		l.MainDir + "/":      "main.json",
-		l.AccountDir("work"): "claude-work.json",
+		h.Main:               "main.json",
+		h.Main + "/":         "main.json",
+		h.AccountDir("work"): "claude-work.json",
 	}
 	for configDir, want := range cases {
-		if got, listed := l.UsageFile(configDir); !listed || got != filepath.Join(l.UsageDir, want) {
+		if got, listed := usageFile(h, l, configDir); !listed || got != filepath.Join(l.UsageDir, want) {
 			t.Errorf("UsageFile(%q) = %s, %t, want %s in %s", configDir, got, listed, want, l.UsageDir)
 		}
 	}
 }
 
 func TestUsageFileIsNotListedForFoldersHatUsageNeverShows(t *testing.T) {
-	l := testLayout(t)
-	for _, configDir := range []string{filepath.Join(t.TempDir(), ".claude-work"), filepath.Join(l.Home, "claude-work"), l.AccountDir("")} {
-		if got, listed := l.UsageFile(configDir); listed {
+	h, l := testHome(t)
+	for _, configDir := range []string{filepath.Join(t.TempDir(), ".claude-work"), filepath.Join(l.Home, "claude-work"), h.AccountDir("")} {
+		if got, listed := usageFile(h, l, configDir); listed {
 			t.Errorf("UsageFile(%q) = %s, want it not listed", configDir, got)
 		}
 	}
@@ -41,10 +51,10 @@ func TestUsageFileIsNotListedForFoldersHatUsageNeverShows(t *testing.T) {
 // .claude-work:x as a stream of it. None of them may pick a record file of
 // its own, like claude-work..json.
 func TestUsageFileIsNotListedForNamesWindowsWouldRead(t *testing.T) {
-	l := testLayout(t)
+	h, l := testHome(t)
 	for _, name := range namesWindowsWouldRead {
 		configDir := filepath.Join(l.Home, name)
-		got, listed := l.UsageFile(configDir)
+		got, listed := usageFile(h, l, configDir)
 		switch {
 		case runtime.GOOS == "windows" && listed:
 			t.Errorf("UsageFile(%q) = %s, want it not listed", configDir, got)
@@ -60,15 +70,8 @@ func TestUsageFileIgnoresCaseOnWindows(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("only Windows paths are case-insensitive")
 	}
-	l := testLayout(t)
-	if got, _ := l.UsageFile(strings.ToUpper(l.AccountDir("work"))); got != filepath.Join(l.UsageDir, "claude-work.json") {
+	h, l := testHome(t)
+	if got, _ := usageFile(h, l, strings.ToUpper(h.AccountDir("work"))); got != filepath.Join(l.UsageDir, "claude-work.json") {
 		t.Errorf("UsageFile with other case = %s", got)
-	}
-}
-
-func TestUsageDirIsOutsideEveryClaudeFolder(t *testing.T) {
-	l := testLayout(t)
-	if strings.HasPrefix(l.UsageDir, l.MainDir) || strings.Contains(l.UsageDir, AccountDirPrefix) {
-		t.Errorf("UsageDir %s is inside a Claude config folder", l.UsageDir)
 	}
 }

@@ -129,7 +129,7 @@ const HowToRecord = `No usage recorded for this account yet. Run hat usage witho
 // has passed is left out, as Claude Code itself drops it: its old percentage
 // no longer says anything.
 func Recorded(acct account.Account, usageFile string, now time.Time) Row {
-	doc, _ := state.Read(acct.StateFile)
+	doc, _ := state.Read(acct.StateFile())
 	row := Row{Account: acct.Name, Kind: kindNames[acct.Kind], Email: doc.Email(), Limits: []Limit{}, Source: FromRecorded}
 
 	record, err := Load(usageFile)
@@ -158,8 +158,8 @@ func Recorded(acct account.Account, usageFile string, now time.Time) Row {
 // exists: Claude Code keeps connector sign-ins in that file too, so it's there
 // for an account that never signed in to Claude.
 func nothingRecorded(acct account.Account) *Problem {
-	if readSignIn(acct.CredentialsFile).Token == "" {
-		return &Problem{NotSignedIn, "Not signed in. Run: " + acct.SignInHint()}
+	if readSignIn(acct.SignInFile()).Token == "" {
+		return &Problem{NotSignedIn, "Not signed in. Run: " + signInHint(acct)}
 	}
 	return &Problem{NoUsageRecorded, HowToRecord}
 }

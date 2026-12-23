@@ -13,8 +13,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/yavuz-ozkan/hat/internal/account"
 )
 
 // launched is one run of hat in its own process. On Unix hat replaces itself
@@ -54,7 +52,7 @@ func launchHat(t *testing.T, h harness, extraEnv []string, args ...string) launc
 	cmd.Dir = t.TempDir()
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(ambientCredentials, strings.ToUpper(name)) {
+		if !slices.Contains(h.claude.AmbientCredentials, strings.ToUpper(name)) {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
@@ -96,11 +94,11 @@ func readClaudeCalls(t *testing.T, path string) []claudeCall {
 
 func checkStartedAsTheAccount(t *testing.T, h harness, call claudeCall) {
 	t.Helper()
-	work := account.Named(h.layout, "work")
-	if call.ConfigDir != work.ConfigDir {
-		t.Errorf("CLAUDE_CONFIG_DIR = %q, want %q", call.ConfigDir, work.ConfigDir)
+	workDir := h.claude.Home.AccountDir("work")
+	if call.ConfigDir != workDir {
+		t.Errorf("CLAUDE_CONFIG_DIR = %q, want %q", call.ConfigDir, workDir)
 	}
-	if call.BrowserSession != "hat-work" || call.BrowserProfile != filepath.Join(work.ConfigDir, "browser-profile") {
+	if call.BrowserSession != "hat-work" || call.BrowserProfile != filepath.Join(workDir, "browser-profile") {
 		t.Errorf("agent-browser session %q, profile %q", call.BrowserSession, call.BrowserProfile)
 	}
 	if len(call.Args) != 4 || call.Args[0] != "--settings" || !strings.Contains(call.Args[1], "autoMemoryDirectory") || !slices.Equal(call.Args[2:], []string{"--resume", "a b&c"}) {
@@ -121,7 +119,7 @@ func TestLaunchSignsANewAccountInThenStartsClaudeAsIt(t *testing.T) {
 		t.Fatalf("calls = %+v, want sign-in, then a check, then Claude", run.calls)
 	}
 	for _, call := range run.calls[:2] {
-		if call.ConfigDir != account.Named(h.layout, "work").ConfigDir {
+		if call.ConfigDir != h.claude.Home.AccountDir("work") {
 			t.Errorf("signed in with CLAUDE_CONFIG_DIR = %q", call.ConfigDir)
 		}
 	}
@@ -131,11 +129,11 @@ func TestLaunchSignsANewAccountInThenStartsClaudeAsIt(t *testing.T) {
 func TestLaunchStartsAnExistingAccountWithoutSigningIn(t *testing.T) {
 	h := newHarness(t)
 	installStandInClaude(t, h)
-	work := account.Named(h.layout, "work")
+	work := h.created(t, "work")
 	if err := h.app.prepare(work); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, work.CredentialsFile, "{}")
+	mustWrite(t, work.SignInFile(), "{}")
 
 	run := launchHat(t, h, nil, "work", "--resume", "a b&c")
 
@@ -165,7 +163,7 @@ func TestLaunchWarnsThatAmbientCredentialsWinOverTheAccount(t *testing.T) {
 func TestLaunchSaysToRunClaudeOnceWhenMainIsFresh(t *testing.T) {
 	h := newHarness(t)
 	installStandInClaude(t, h)
-	if err := os.RemoveAll(filepath.Join(h.layout.MainDir, "projects")); err != nil {
+	if err := os.RemoveAll(filepath.Join(h.claude.Home.Main, "projects")); err != nil {
 		t.Fatal(err)
 	}
 

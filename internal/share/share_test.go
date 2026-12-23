@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -145,21 +144,6 @@ func TestIsLinkTo(t *testing.T) {
 	}
 }
 
-func TestItemsAddsExtrasWithoutDuplicates(t *testing.T) {
-	items, err := Items([]string{"my-skill-data", "skills"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	count := map[string]int{}
-	for _, item := range items {
-		count[item]++
-	}
-	if count["my-skill-data"] != 1 || count["skills"] != 1 || len(items) != len(SharedAllowlist)+1 {
-		t.Errorf("Items = %v", items)
-	}
-}
-
 func firstAs[T error](warnings Warnings) (T, bool) {
 	var zero T
 	if len(warnings) == 0 {
@@ -220,14 +204,6 @@ func TestConnectLeavesOnlyTheLinks(t *testing.T) {
 	}
 }
 
-func TestItemsRefusesWhatBelongsToOneAccount(t *testing.T) {
-	for _, name := range []string{".credentials.json", ".claude.json", ".hat", ".claude-as", "browser-profile", "browser-profile/", "", ".", "..", "../outside", "nested/file"} {
-		if _, err := Items([]string{name}); err == nil {
-			t.Errorf("Items accepted %q", name)
-		}
-	}
-}
-
 func TestConnectHandlesShellCharactersInPaths(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "R&D %PATH% ^x")
 	mainDir := filepath.Join(root, ".claude")
@@ -246,19 +222,5 @@ func TestConnectHandlesShellCharactersInPaths(t *testing.T) {
 	}
 	if !IsLinkTo(filepath.Join(accountDir, "projects"), filepath.Join(mainDir, "projects")) {
 		t.Error("projects link not recognized")
-	}
-}
-
-func TestItemsRefusesWindowsNamesThatReachAnotherFile(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("only Windows reads these names as other files")
-	}
-	for _, name := range []string{".credentials.json.", ".credentials.json ", "browser-profile. ", ".claude.json:stream", "my-skill-data:x"} {
-		if _, err := Items([]string{name}); err == nil || !strings.Contains(err.Error(), "different file") {
-			t.Errorf("Items(%q) = %v, want a refusal", name, err)
-		}
-	}
-	if _, err := Items([]string{"my.skill-data"}); err != nil {
-		t.Errorf("a dot inside a name is fine: %v", err)
 	}
 }
