@@ -19,8 +19,8 @@ const (
 	mainDirName = ".codex"
 	signInFile  = "auth.json"
 	marker      = ".hat"
-	// installationID is the first file Codex writes in a home it starts in,
-	// before anyone signs in (Codex 0.179.0).
+	// installationID is a file Codex writes in a home the first time its
+	// screen opens there, before anyone signs in (Codex 0.179.0).
 	installationID = "installation_id"
 )
 
